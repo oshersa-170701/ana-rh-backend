@@ -74,16 +74,26 @@ export class AuthGuard implements CanActivate {
 
     if (payload.rol === 'admin_sucursal') {
       const [e] = await this.dataSource.query(
-        'SELECT tenant_id, sucursal_id, alcance_supervisor, estatus, user FROM empleados WHERE id = ? LIMIT 1',
+        'SELECT tenant_id, sucursal_id, estatus, acceso_activo, user FROM empleados WHERE id = ? LIMIT 1',
         [payload.sub],
       );
-      if (!e || !Number(e.estatus) || !e.user) throw invalida();
+      if (!e || !Number(e.estatus) || !Number(e.acceso_activo) || !e.user) throw invalida();
+      // Empresas/sucursales que supervisa (solo las vigentes y de empresas/sucursales activas)
+      const alcances: { tenant_id: string; sucursal_id: string | null }[] = await this.dataSource.query(
+        `SELECT a.tenant_id, a.sucursal_id
+           FROM supervisor_alcances a
+           JOIN empresas em ON em.id = a.tenant_id AND em.estatus = 1
+           LEFT JOIN sucursales s ON s.id = a.sucursal_id
+          WHERE a.empleado_id = ? AND a.inactivado_at IS NULL
+            AND (a.sucursal_id IS NULL OR s.activo = 1)`,
+        [payload.sub],
+      );
       return {
         sub: payload.sub,
         rol: 'admin_sucursal',
         tenant_id: e.tenant_id,
         sucursal_id: e.sucursal_id,
-        alcance: e.alcance_supervisor === 'EMPRESA' ? 'EMPRESA' : 'SUCURSAL',
+        alcances: alcances.map((a) => ({ tenant_id: a.tenant_id, sucursal_id: a.sucursal_id ?? null })),
       };
     }
     throw invalida();

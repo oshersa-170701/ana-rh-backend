@@ -93,8 +93,9 @@ export class KioscosController {
     return this.kioscosService.cambiarEstado(await this.kioscosService.obtener(id), dto.activo);
   }
 
+  /** Compatibilidad: DELETE ya no borra el kiosco, lo suspende. */
   @Delete(':id')
   async eliminar(@Param('id') id: string) {
-    return this.kioscosService.eliminar(await this.kioscosService.obtener(id));
+    return this.kioscosService.cambiarEstado(await this.kioscosService.obtener(id), false);
   }
 }

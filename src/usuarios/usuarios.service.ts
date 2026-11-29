@@ -95,6 +95,10 @@ export class UsuariosService {
     if (id === actorId && dto.activo === false) {
       throw new BadRequestException('No puedes desactivar tu propia cuenta');
     }
+    if (dto.activo === false && usuario.rol === 'superadmin' && usuario.activo) {
+      const activos = await this.usuarioRepository.countBy({ rol: 'superadmin', activo: true });
+      if (activos <= 1) throw new BadRequestException('Debe quedar al menos un superadmin activo');
+    }
     if (dto.password_hash) usuario.password_hash = await bcrypt.hash(dto.password_hash, 10);
     if (dto.nombre !== undefined) usuario.nombre = dto.nombre.trim() || null;
     if (dto.activo !== undefined) usuario.activo = dto.activo;
@@ -110,15 +114,9 @@ export class UsuariosService {
     return vista(await this.usuarioRepository.save(usuario));
   }
 
+  /** Nunca se borra una cuenta: se desactiva (se puede reactivar). */
   async remove(id: string, actorId: string) {
-    if (id === actorId) throw new BadRequestException('No puedes eliminar tu propia cuenta');
-    const usuario = await this.findEntity(id);
-    if (usuario.rol === 'superadmin') {
-      const superadmins = await this.usuarioRepository.countBy({ rol: 'superadmin' });
-      if (superadmins <= 1) throw new BadRequestException('Debe quedar al menos un superadmin');
-    }
-    await this.usuarioRepository.remove(usuario);
-    return { eliminado: true };
+    return this.update(id, { activo: false }, actorId);
   }
 
   async verificarAcceso(user: string, passwordPlana: string) {

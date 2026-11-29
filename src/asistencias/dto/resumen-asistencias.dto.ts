@@ -53,6 +53,8 @@ export interface DiaAsistencia {
     tenant_id: string | null;
     sucursal_id: string | null;
     sucursal_nombre: string | null;
+    /** false = colaborador inactivo (aparece si tiene registros en el rango). */
+    estatus: boolean;
   };
   entrada: string | null;
   inicio_almuerzo: string | null;

@@ -51,7 +51,9 @@ export class IncidenciasService {
 
   async remove(id: string) {
     const incidencia = await this.findOne(id);
-    return await this.incidenciaRepository.remove(incidencia);
+    // Nunca se borra: se marca como rechazada (no cuenta en nómina)
+    incidencia.estatus = EstatusIncidencia.RECHAZADO;
+    return await this.incidenciaRepository.save(incidencia);
   }
 async findBySucursal(tenant_id: string, sucursal_id: string) {
     return await this.incidenciaRepository.find({

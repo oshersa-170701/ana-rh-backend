@@ -28,7 +28,7 @@ import { CalendarioService } from './calendario.service';
 import { TipoExcepcion, TipoInhabil } from './entities/calendario.entities';
 import { Contexto, CurrentUser, Roles } from '../auth/auth.decorators';
 import type { JwtPayload } from '../auth/auth.types';
-import { assertSucursal, assertTenant, filtroAlcance, veTodaLaEmpresa } from '../auth/tenant';
+import { assertSucursal, assertTenant, empresaDelPedido, filtroAlcance, veTodaLaEmpresa } from '../auth/tenant';
 import { AlcanceService } from '../auth/alcance.service';
 
 const FECHA = /^\d{4}-\d{2}-\d{2}$/;
@@ -164,8 +164,11 @@ export class CalendarioController {
   ) {
     // Superadmin: sin sucursal = toda la empresa. Los demás lo indican con alcance.
     const deEmpresa = user.rol === 'superadmin' ? !dto.sucursal_id : dto.alcance === 'EMPRESA';
-    if (deEmpresa && !veTodaLaEmpresa(user)) {
-      throw new ForbiddenException('Solo puedes registrar días de tu sucursal');
+    if (deEmpresa && user.rol !== 'superadmin') {
+      const tenantId = empresaDelPedido(user, { tenant_id: dto.tenant_id ?? ctx.tenant_id });
+      if (!veTodaLaEmpresa(user, tenantId)) {
+        throw new ForbiddenException('Solo puedes registrar días de las sucursales que supervisas');
+      }
     }
     const destino = await this.alcanceService.destino(
       user,
@@ -194,13 +197,13 @@ export class CalendarioController {
     @CurrentUser() user: JwtPayload,
     @Contexto() ctx: { tenant_id?: string; sucursal_id?: string },
   ) {
-    if (!veTodaLaEmpresa(user)) {
-      throw new ForbiddenException('Los festivos de la empresa los carga el administrador');
-    }
     const tenantId = user.rol === 'superadmin'
       ? dto.tenant_id
-      : filtroAlcance(user, { tenant_id: dto.tenant_id ?? ctx.tenant_id }).tenant_id;
+      : empresaDelPedido(user, { tenant_id: dto.tenant_id ?? ctx.tenant_id });
     if (!tenantId) throw new BadRequestException('Selecciona la empresa');
+    if (!veTodaLaEmpresa(user, tenantId)) {
+      throw new ForbiddenException('Los festivos de la empresa los carga quien supervisa toda la empresa');
+    }
     return this.calendarioService.cargarFestivosOficiales(tenantId, dto.anio, user);
   }
 
@@ -212,7 +215,7 @@ export class CalendarioController {
     } else {
       // Días de toda la empresa: solo quien ve toda la empresa
       assertTenant(user, dia.tenant_id);
-      if (!veTodaLaEmpresa(user)) {
+      if (!veTodaLaEmpresa(user, dia.tenant_id)) {
         throw new ForbiddenException('Los días de toda la empresa los quita el administrador');
       }
     }

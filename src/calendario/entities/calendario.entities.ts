@@ -1,4 +1,4 @@
-import { Column, CreateDateColumn, Entity, JoinColumn, ManyToOne, PrimaryColumn } from 'typeorm';
+import { Column, CreateDateColumn, DeleteDateColumn, Entity, JoinColumn, ManyToOne, PrimaryColumn } from 'typeorm';
 import { Horario } from '../../horarios/entities/horario.entity';
 import { Sucursale } from '../../sucursales/entities/sucursales.entity';
 
@@ -25,6 +25,10 @@ export class EmpleadoHorario {
 
   @CreateDateColumn({ type: 'timestamp' })
   created_at!: Date;
+
+  /** Registro inactivado (nunca se borra); las consultas lo ignoran. */
+  @DeleteDateColumn({ name: 'inactivado_at', type: 'timestamp', nullable: true })
+  inactivado_at!: Date | null;
 
   @ManyToOne(() => Horario, { onDelete: 'CASCADE' })
   @JoinColumn({ name: 'horario_id' })
@@ -65,6 +69,10 @@ export class DiaInhabil {
 
   @CreateDateColumn({ type: 'timestamp' })
   created_at!: Date;
+
+  /** Registro inactivado (nunca se borra); las consultas lo ignoran. */
+  @DeleteDateColumn({ name: 'inactivado_at', type: 'timestamp', nullable: true })
+  inactivado_at!: Date | null;
 
   @ManyToOne(() => Sucursale, { onDelete: 'CASCADE' })
   @JoinColumn({ name: 'sucursal_id' })
@@ -120,6 +128,10 @@ export class ExcepcionCalendario {
 
   @CreateDateColumn({ type: 'timestamp' })
   created_at!: Date;
+
+  /** Registro inactivado (nunca se borra); las consultas lo ignoran. */
+  @DeleteDateColumn({ name: 'inactivado_at', type: 'timestamp', nullable: true })
+  inactivado_at!: Date | null;
 
   @ManyToOne(() => Horario, { onDelete: 'SET NULL' })
   @JoinColumn({ name: 'horario_id' })

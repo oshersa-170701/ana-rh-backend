@@ -13,14 +13,15 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
-import { IsIn, IsNotEmpty, IsOptional, IsString, Matches, MaxLength, MinLength } from 'class-validator';
+import { Type } from 'class-transformer';
+import { ArrayMinSize, IsArray, IsUUID, ValidateNested, IsBoolean, IsIn, IsNotEmpty, IsOptional, IsString, Matches, MaxLength, MinLength } from 'class-validator';
 import { EmpleadosService } from './empleados.service';
 import { AsistenciasService } from '../asistencias/asistencias.service';
 import { KioscoActual, KioscoGuard } from '../kioscos/kiosco.guard';
 import { Kiosco } from '../kioscos/entities/kiosco.entity';
 import { Contexto, CurrentUser, Public, Roles } from '../auth/auth.decorators';
 import type { JwtPayload } from '../auth/auth.types';
-import { alcanceDe, assertSucursal, filtroAlcance } from '../auth/tenant';
+import { assertSucursal, filtroAlcance } from '../auth/tenant';
 import { AlcanceService } from '../auth/alcance.service';
 
 /** Campos que un cliente puede enviar al crear/editar un empleado. */
@@ -66,6 +67,20 @@ function valor(v: unknown): string | undefined {
   return t && t !== 'null' && t !== 'undefined' ? t : undefined;
 }
 
+class EstadoDto {
+  @IsBoolean({ message: 'activo debe ser true o false' })
+  activo!: boolean;
+}
+
+class AlcanceDto {
+  @IsUUID('4', { message: 'Empresa inválida' })
+  tenant_id!: string;
+
+  @IsOptional()
+  @IsUUID('4', { message: 'Sucursal inválida' })
+  sucursal_id?: string | null;
+}
+
 class AccesoSupervisorDto {
   @IsString()
   @IsNotEmpty({ message: 'El usuario es obligatorio' })
@@ -80,8 +95,12 @@ class AccesoSupervisorDto {
   @MaxLength(72)
   password?: string;
 
-  @IsIn(['SUCURSAL', 'EMPRESA'], { message: 'El alcance debe ser SUCURSAL o EMPRESA' })
-  alcance!: 'SUCURSAL' | 'EMPRESA';
+  /** Empresas y/o sucursales que supervisa (sucursal_id null = toda la empresa). */
+  @IsArray()
+  @ArrayMinSize(1, { message: 'Elige al menos una empresa o sucursal a supervisar' })
+  @ValidateNested({ each: true })
+  @Type(() => AlcanceDto)
+  alcances!: AlcanceDto[];
 }
 
 @Roles('superadmin', 'admin_empresa', 'admin_sucursal')
@@ -120,7 +139,7 @@ export class EmpleadosController {
     return this.empleadosService.findAll(filtroAlcance(user, ctx));
   }
 
-  /** Supervisores de las empresas del usuario (superadmin: todas). */
+  /** Supervisores que trabajan en, o supervisan, las empresas del usuario (superadmin: todas). */
   @Roles('superadmin', 'admin_empresa')
   @Get('supervisores')
   supervisores(@CurrentUser() user: JwtPayload) {
@@ -156,10 +175,10 @@ export class EmpleadosController {
       const cambia =
         (tenantNuevo && tenantNuevo !== actual.tenant_id) ||
         (sucursalNueva && sucursalNueva !== actual.sucursal_id);
-      if (cambia && !alcanceDe(user).sucursal_id) {
-        // Mover a otra sucursal (o empresa, el administrador) dentro de su alcance
+      if (cambia) {
+        // Mover a otra sucursal (o empresa) solo dentro del alcance del usuario
         const destino = await this.alcanceService.destino(user, {
-          tenant_id: user.rol === 'admin_empresa' ? tenantNuevo ?? actual.tenant_id : actual.tenant_id,
+          tenant_id: tenantNuevo ?? actual.tenant_id,
           sucursal_id: sucursalNueva ?? actual.sucursal_id,
         });
         datos.tenant_id = destino.tenant_id;
@@ -170,11 +189,24 @@ export class EmpleadosController {
     return this.empleadosService.update(id, datos);
   }
 
+  /** Activa o inactiva al empleado (nunca se borra). */
+  @Patch(':id/estatus')
+  async cambiarEstatus(
+    @Param('id') id: string,
+    @Body() dto: EstadoDto,
+    @CurrentUser() user: JwtPayload,
+  ) {
+    const actual = await this.empleadosService.findOne(id);
+    assertSucursal(user, actual.tenant_id, actual.sucursal_id);
+    return this.empleadosService.cambiarEstatus(id, dto.activo);
+  }
+
+  /** Compatibilidad: DELETE ya no borra, inactiva. */
   @Delete(':id')
   async remove(@Param('id') id: string, @CurrentUser() user: JwtPayload) {
     const actual = await this.empleadosService.findOne(id);
     assertSucursal(user, actual.tenant_id, actual.sucursal_id);
-    return this.empleadosService.remove(id);
+    return this.empleadosService.cambiarEstatus(id, false);
   }
 
   /** Da o cambia el acceso de supervisor de un empleado (usuario, contraseña y alcance). */
@@ -187,16 +219,33 @@ export class EmpleadosController {
   ) {
     const actual = await this.empleadosService.findOne(id);
     assertSucursal(user, actual.tenant_id, actual.sucursal_id);
-    return this.empleadosService.asignarAcceso(id, dto);
+    return this.empleadosService.asignarAcceso(
+      id,
+      { ...dto, alcances: dto.alcances.map((a) => ({ tenant_id: a.tenant_id, sucursal_id: a.sucursal_id ?? null })) },
+      user,
+    );
   }
 
-  /** Quita el acceso de supervisor; el empleado sigue activo. */
+  /** Suspende o reactiva el acceso de supervisor; el empleado sigue activo. */
+  @Roles('superadmin', 'admin_empresa')
+  @Patch(':id/acceso/estado')
+  async estadoAcceso(
+    @Param('id') id: string,
+    @Body() dto: EstadoDto,
+    @CurrentUser() user: JwtPayload,
+  ) {
+    const actual = await this.empleadosService.findOne(id);
+    assertSucursal(user, actual.tenant_id, actual.sucursal_id);
+    return this.empleadosService.cambiarAcceso(id, dto.activo);
+  }
+
+  /** Compatibilidad: DELETE ya no borra el acceso, lo suspende. */
   @Roles('superadmin', 'admin_empresa')
   @Delete(':id/acceso')
   async quitarAcceso(@Param('id') id: string, @CurrentUser() user: JwtPayload) {
     const actual = await this.empleadosService.findOne(id);
     assertSucursal(user, actual.tenant_id, actual.sucursal_id);
-    return this.empleadosService.quitarAcceso(id);
+    return this.empleadosService.cambiarAcceso(id, false);
   }
 
   /**

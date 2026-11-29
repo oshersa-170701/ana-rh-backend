@@ -272,6 +272,7 @@ export class AsistenciasService {
             tenant_id: empleado.tenant_id,
             sucursal_id: empleado.sucursal_id,
             sucursal_nombre: empleado.sucursal?.nombre ?? null,
+            estatus: !!empleado.estatus,
           },
           entrada: null,
           inicio_almuerzo: null,
@@ -546,7 +547,8 @@ export class AsistenciasService {
 
   async remove(id: string) {
     const asistencia = await this.findOne(id);
-    return await this.asistenciaRepository.remove(asistencia);
+    // Nunca se borra: se inactiva
+    return await this.asistenciaRepository.softRemove(asistencia);
   }
 async findBySucursal(tenant_id: string, sucursal_id: string) {
     // 1. Traemos las asistencias ordinarias de la sucursal

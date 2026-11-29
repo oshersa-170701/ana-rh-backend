@@ -12,7 +12,7 @@ import { CreateEmpresaDto } from './dto/create-empresa.dto';
 import { UpdateEmpresaDto } from './dto/update-empresa.dto';
 import { CurrentUser, Roles } from '../auth/auth.decorators';
 import type { JwtPayload } from '../auth/auth.types';
-import { assertTenant } from '../auth/tenant';
+import { alcanceDe, assertTenant } from '../auth/tenant';
 
 @Roles('superadmin')
 @Controller('empresas')
@@ -30,7 +30,7 @@ export class EmpresasController {
   async findAll(@CurrentUser() user: JwtPayload) {
     const empresas = await this.empresasService.findAll();
     if (user.rol === 'superadmin') return empresas;
-    const propias = user.rol === 'admin_empresa' ? user.tenants ?? [] : [user.tenant_id];
+    const propias = alcanceDe(user).tenants;
     return empresas.filter((e) => propias.includes(e.id));
   }
 

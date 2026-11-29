@@ -1,12 +1,16 @@
 /**
  * - superadmin: dueño de la plataforma (todas las empresas, kioscos, cobro).
  * - admin_empresa: administrador de una o varias empresas (tabla usuarios).
- * - admin_sucursal: supervisor (empleado con acceso) de su sucursal o de toda su empresa.
+ * - admin_sucursal: supervisor (empleado con acceso) de una o varias empresas
+ *   y/o sucursales.
  */
 export type Rol = 'superadmin' | 'admin_empresa' | 'admin_sucursal';
 
-/** Alcance del supervisor: solo su sucursal o todas las de su empresa. */
-export type AlcanceSupervisor = 'SUCURSAL' | 'EMPRESA';
+/** Un alcance del supervisor: toda una empresa (sucursal_id null) o una sucursal. */
+export interface AlcanceSupervisorItem {
+  tenant_id: string;
+  sucursal_id: string | null;
+}
 
 /**
  * Sesión del usuario. El JWT solo firma `sub` y `rol`; el AuthGuard completa
@@ -16,12 +20,11 @@ export type AlcanceSupervisor = 'SUCURSAL' | 'EMPRESA';
 export interface JwtPayload {
   sub: string;
   rol: Rol;
-  /** Supervisor: su empresa. */
+  /** Supervisor: empresa y sucursal donde trabaja (no limitan lo que ve). */
   tenant_id?: string | null;
-  /** Supervisor: su sucursal. */
   sucursal_id?: string | null;
-  /** Supervisor: alcance. */
-  alcance?: AlcanceSupervisor;
+  /** Supervisor: empresas/sucursales que supervisa. */
+  alcances?: AlcanceSupervisorItem[];
   /** Administrador: empresas que administra. */
   tenants?: string[];
 }

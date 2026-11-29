@@ -1,7 +1,7 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { JwtPayload } from './auth.types';
-import { alcanceDe, assertSucursal, Pedido } from './tenant';
+import { alcanceDe, assertSucursal, empresaDelPedido, Pedido } from './tenant';
 
 /**
  * Valida contra la base a qué empresa/sucursal va un registro nuevo
@@ -12,10 +12,9 @@ export class AlcanceService {
   constructor(private readonly dataSource: DataSource) {}
 
   /**
-   * - Supervisor de sucursal: siempre su empresa y sucursal.
-   * - Supervisor de empresa: su empresa y la sucursal indicada.
-   * - Administrador / superadmin: la empresa y sucursal indicadas (dentro de su alcance).
-   * La sucursal debe pertenecer a la empresa.
+   * Empresa indicada (o la única que tiene) y sucursal indicada (o la única
+   * que tiene en esa empresa), siempre dentro del alcance del usuario. La
+   * sucursal debe pertenecer a la empresa.
    */
   async destino(
     user: JwtPayload,
@@ -25,20 +24,23 @@ export class AlcanceService {
     const requiereSucursal = opciones.requiereSucursal ?? true;
     const a = alcanceDe(user);
 
-    if (!a.todo && a.sucursal_id) {
-      return { tenant_id: user.tenant_id!, sucursal_id: a.sucursal_id };
+    let tenantId: string;
+    if (a.todo) {
+      if (!pedido.tenant_id) throw new BadRequestException('Selecciona la empresa');
+      tenantId = pedido.tenant_id;
+    } else {
+      tenantId = empresaDelPedido(user, pedido);
     }
 
-    let tenantId = pedido.tenant_id ?? null;
-    if (user.rol === 'admin_sucursal') tenantId = user.tenant_id ?? null;
-    else if (!tenantId && !a.todo && a.tenants.length === 1) tenantId = a.tenants[0];
-    if (!tenantId) throw new BadRequestException('Selecciona la empresa');
-
-    const sucursalId = pedido.sucursal_id ?? null;
+    const permitidas = a.todo ? null : a.sucursales[tenantId];
+    let sucursalId = pedido.sucursal_id ?? null;
+    if (!sucursalId && requiereSucursal && permitidas?.length === 1) sucursalId = permitidas[0];
     if (requiereSucursal && !sucursalId) throw new BadRequestException('Selecciona la sucursal');
 
-    assertSucursal(user, tenantId, sucursalId);
-    if (sucursalId) await this.validarSucursal(tenantId, sucursalId);
+    if (sucursalId) {
+      assertSucursal(user, tenantId, sucursalId);
+      await this.validarSucursal(tenantId, sucursalId);
+    }
     return { tenant_id: tenantId, sucursal_id: sucursalId };
   }
 

@@ -178,7 +178,7 @@ export class CalendarioService {
       const repo = manager.getRepository(EmpleadoHorario);
       await repo
         .createQueryBuilder()
-        .delete()
+        .softDelete()
         .where('empleado_id = :id AND desde >= :desde', { id: empleado.id, desde })
         .execute();
       await repo
@@ -281,7 +281,7 @@ export class CalendarioService {
 
   async eliminarInhabil(dia: DiaInhabil) {
     await this.validarPeriodoAbierto(dia.tenant_id, dia.fecha, 'quitar el inhábil del');
-    await this.inhabilRepository.delete(dia.id);
+    await this.inhabilRepository.softDelete(dia.id);
     return { eliminado: true };
   }
 
@@ -325,7 +325,7 @@ export class CalendarioService {
 
     const existente = await this.excepcionRepository.findOneBy({ empleado_id: empleado.id, fecha: datos.fecha });
     if (existente) {
-      throw new BadRequestException(`El colaborador ya tiene una excepción el ${datos.fecha}; elimínala primero`);
+      throw new BadRequestException(`El colaborador ya tiene una excepción el ${datos.fecha}; quítala primero`);
     }
 
     let horario: Horario | null = null;
@@ -334,6 +334,7 @@ export class CalendarioService {
       if (!horario || horario.sucursal_id !== empleado.sucursal_id) {
         throw new BadRequestException('El horario no existe o es de otra sucursal');
       }
+      if (!horario.activo) throw new BadRequestException('El horario está inactivo');
     }
 
     const conGoce = datos.tipo === TipoExcepcion.DESCANSO ? datos.con_goce ?? true : null;
@@ -358,8 +359,16 @@ export class CalendarioService {
       reponeFecha = datos.repone_fecha;
     }
 
+    // La fecha es única por empleado: si hubo una excepción ese día y se quitó,
+    // se reutiliza el registro (la anterior queda en su bitácora de motivo).
+    const inactivada = await this.excepcionRepository.findOne({
+      where: { empleado_id: empleado.id, fecha: datos.fecha },
+      withDeleted: true,
+    });
+    if (inactivada) await this.excepcionRepository.restore(inactivada.id);
+
     const x = this.excepcionRepository.create({
-      id: randomUUID(),
+      id: inactivada?.id ?? randomUUID(),
       tenant_id: empleado.tenant_id,
       empleado_id: empleado.id,
       fecha: datos.fecha,
@@ -376,7 +385,7 @@ export class CalendarioService {
 
   async eliminarExcepcion(x: ExcepcionCalendario) {
     await this.validarPeriodoAbierto(x.tenant_id, x.fecha, 'quitar la excepción del');
-    await this.excepcionRepository.delete(x.id);
+    await this.excepcionRepository.softDelete(x.id);
     return { eliminado: true };
   }
 
@@ -389,7 +398,7 @@ export class CalendarioService {
       .createQueryBuilder('n')
       .where('n.tenant_id = :tenantId', { tenantId })
       .andWhere(':fecha BETWEEN n.periodo_inicio AND n.periodo_fin', { fecha })
-      .andWhere('n.estatus != :borrador', { borrador: EstatusNomina.BORRADOR })
+      .andWhere('n.estatus IN (:...cerradas)', { cerradas: [EstatusNomina.TIMBRADA, EstatusNomina.PAGADA] })
       .getOne();
     if (cerrada) {
       throw new BadRequestException(

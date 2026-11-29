@@ -89,11 +89,6 @@ export class KioscosService {
     return { kiosco_id: kiosco.id, activo };
   }
 
-  async eliminar(kiosco: Kiosco) {
-    await this.kioscoRepository.delete(kiosco.id);
-    return { eliminado: true };
-  }
-
   /** Busca el kiosco que corresponde a un código; null si no existe. */
   async validarCodigo(codigo: string): Promise<Kiosco | null> {
     if (!codigo || normalizarCodigo(codigo).length !== 20) return null;

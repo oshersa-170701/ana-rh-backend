@@ -60,6 +60,10 @@ export class Empleado {
   @Column({ type: 'varchar', length: 10, default: 'SUCURSAL' })
   alcance_supervisor!: 'SUCURSAL' | 'EMPRESA';
 
+  /** Acceso de supervisor suspendido sin perder su usuario. */
+  @Column({ type: 'boolean', default: true })
+  acceso_activo!: boolean;
+
   @CreateDateColumn({ type: 'timestamp' })
   created_at!: Date;
 

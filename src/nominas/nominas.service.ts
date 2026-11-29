@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, EntityManager, Repository } from 'typeorm';
+import { DataSource, EntityManager, Not, Repository } from 'typeorm';
 import { randomUUID } from 'crypto';
 import { CreateNominaDto } from './dto/create-nomina.dto';
 import { UpdateNominaDto } from './dto/update-nomina.dto';
@@ -95,7 +95,8 @@ export class NominasService {
     }
 
     const nominaExistente = await this.nominaRepository.findOne({
-      where: { tenant_id, periodo_inicio, periodo_fin },
+      // Una nómina cancelada no impide generar de nuevo el mismo periodo
+      where: { tenant_id, periodo_inicio, periodo_fin, estatus: Not(EstatusNomina.CANCELADA) },
     });
     if (nominaExistente) {
       throw new BadRequestException('Ya existe un período de nómina registrado exactamente para estas fechas.');
@@ -185,9 +186,15 @@ export class NominasService {
     return await this.nominaRepository.save(nomina);
   }
 
+  /** Nunca se borra: la nómina se cancela (BORRADOR o TIMBRADA; una PAGADA no). */
   async remove(id: string) {
     const nomina = await this.findOne(id);
-    return await this.nominaRepository.remove(nomina);
+    if (nomina.estatus === EstatusNomina.PAGADA) {
+      throw new BadRequestException('Una nómina PAGADA no se puede cancelar.');
+    }
+    if (nomina.estatus === EstatusNomina.CANCELADA) return nomina;
+    nomina.estatus = EstatusNomina.CANCELADA;
+    return await this.nominaRepository.save(nomina);
   }
 
   /** Cierra el periodo paso a paso: BORRADOR → TIMBRADA → PAGADA. */
@@ -201,6 +208,9 @@ export class NominasService {
     }
     if (nomina.estatus === EstatusNomina.PAGADA) {
       throw new BadRequestException('Esta nómina ya ha sido pagada y archivada. No se permiten más modificaciones.');
+    }
+    if (nomina.estatus === EstatusNomina.CANCELADA) {
+      throw new BadRequestException('Esta nómina está cancelada.');
     }
     if (SIGUIENTE_ESTATUS[nomina.estatus] !== nuevoEstatus) {
       throw new BadRequestException(
