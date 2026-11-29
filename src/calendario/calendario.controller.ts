@@ -68,20 +68,27 @@ class CrearInhabilDto {
   @IsBoolean()
   se_paga?: boolean;
 
-  /** Superadmin: empresa del día. El supervisor siempre usa la suya. */
+  /** Superadmin: empresa del día. El admin de la empresa siempre usa la suya. */
   @IsOptional()
   @IsUUID('4')
   tenant_id?: string;
 
-  /** Vacío = toda la empresa (solo superadmin). El supervisor siempre usa su sucursal. */
+  /** Superadmin: vacío = toda la empresa, o una sucursal concreta. */
   @IsOptional()
   @IsUUID('4')
   sucursal_id?: string;
+
+  /** Admin de la empresa: EMPRESA (todas sus sucursales) o SUCURSAL (solo la suya). */
+  @IsOptional()
+  @IsEnum(['EMPRESA', 'SUCURSAL'], { message: 'alcance debe ser EMPRESA o SUCURSAL' })
+  alcance?: 'EMPRESA' | 'SUCURSAL';
 }
 
 class FestivosDto {
+  /** Solo superadmin; el admin de la empresa siempre carga los de la suya. */
+  @IsOptional()
   @IsUUID('4', { message: 'Selecciona la empresa' })
-  tenant_id!: string;
+  tenant_id?: string;
 
   @Type(() => Number)
   @IsInt()
@@ -120,8 +127,9 @@ class CrearExcepcionDto {
 
 /**
  * Calendario laboral: días inhábiles (empresa o sucursal) y excepciones por
- * empleado. El supervisor opera solo sobre su sucursal; los inhábiles de toda
- * la empresa y la carga de festivos oficiales son del superadmin.
+ * empleado. Cada empresa administra sus propios días: su admin registra
+ * inhábiles para toda la empresa o solo su sucursal y carga los festivos
+ * oficiales. Las excepciones por empleado se limitan a su sucursal.
  */
 @Roles('superadmin', 'admin_sucursal')
 @Controller('calendario')
@@ -157,9 +165,11 @@ export class CalendarioController {
       tenantId = dto.tenant_id;
       sucursalId = dto.sucursal_id ?? null;
     } else {
-      // El supervisor solo registra inhábiles de su propia sucursal
-      tenantId = user.tenant_id!;
-      sucursalId = user.sucursal_id!;
+      // El admin de la empresa registra días de su empresa (todas o solo su sucursal)
+      if (!user.tenant_id) throw new BadRequestException('Tu usuario no tiene empresa asignada');
+      tenantId = user.tenant_id;
+      sucursalId = dto.alcance === 'EMPRESA' ? null : user.sucursal_id ?? null;
+      if (dto.alcance !== 'EMPRESA' && !sucursalId) throw new BadRequestException('Tu usuario no tiene sucursal asignada');
     }
     return this.calendarioService.crearInhabil(
       {
@@ -174,19 +184,20 @@ export class CalendarioController {
     );
   }
 
-  @Roles('superadmin')
   @Post('inhabiles/festivos-oficiales')
   cargarFestivos(@Body() dto: FestivosDto, @CurrentUser() user: JwtPayload) {
-    return this.calendarioService.cargarFestivosOficiales(dto.tenant_id, dto.anio, user);
+    const tenantId = user.rol === 'superadmin' ? dto.tenant_id : user.tenant_id;
+    if (!tenantId) throw new BadRequestException('Selecciona la empresa');
+    return this.calendarioService.cargarFestivosOficiales(tenantId, dto.anio, user);
   }
 
   @Delete('inhabiles/:id')
   async eliminarInhabil(@Param('id') id: string, @CurrentUser() user: JwtPayload) {
     const dia = await this.calendarioService.obtenerInhabil(id);
     if (user.rol !== 'superadmin') {
-      // El supervisor no puede quitar inhábiles de toda la empresa
-      if (!dia.sucursal_id) throw new BadRequestException('Solo el administrador puede quitar días inhábiles de toda la empresa');
-      assertSucursal(user, dia.tenant_id, dia.sucursal_id);
+      // Días de toda la empresa: cualquier admin de esa empresa. De sucursal: solo el de esa sucursal.
+      if (dia.sucursal_id) assertSucursal(user, dia.tenant_id, dia.sucursal_id);
+      else assertTenant(user, dia.tenant_id);
     }
     return this.calendarioService.eliminarInhabil(dia);
   }
