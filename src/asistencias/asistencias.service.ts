@@ -225,6 +225,8 @@ export class AsistenciasService {
             : null,
           minutos_retardo: null,
           metodo: null,
+          eventos: [],
+          corregido: false,
           estado: 'SIN_REGISTRO',
           incidencias: [],
         };
@@ -249,6 +251,16 @@ export class AsistenciasService {
         case TipoEvento.SALIDA:
           dia.salida = a.hora;
           break;
+      }
+      dia.eventos.push({
+        id: a.id,
+        tipo_evento: a.tipo_evento,
+        hora: a.hora,
+        metodo_validacion: a.metodo_validacion,
+        motivo_correccion: a.motivo_correccion ?? null,
+      });
+      if (a.metodo_validacion === MetodoValidacion.MANUAL || a.motivo_correccion) {
+        dia.corregido = true;
       }
       const metodo = a.metodo_validacion ?? MetodoValidacion.FACIAL;
       dia.metodo = dia.metodo && dia.metodo !== metodo ? 'MIXTO' : metodo;

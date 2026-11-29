@@ -52,6 +52,16 @@ export interface DiaAsistencia {
   /** Minutos tarde respecto a la hora de entrada, si se pasó de la tolerancia. */
   minutos_retardo: number | null;
   metodo: 'FACIAL' | 'MANUAL' | 'MIXTO' | null;
+  /** Checadas individuales del día (para corregirlas). */
+  eventos: {
+    id: string;
+    tipo_evento: string;
+    hora: string;
+    metodo_validacion: string;
+    motivo_correccion: string | null;
+  }[];
+  /** true si alguna checada del día fue capturada o corregida a mano. */
+  corregido: boolean;
   estado: EstadoDia;
   incidencias: unknown[];
 }
