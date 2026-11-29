@@ -4,6 +4,7 @@ import { APP_GUARD } from '@nestjs/core';
 import { JwtModule } from '@nestjs/jwt';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { AuthGuard } from './auth.guard';
+import { AlcanceService } from './alcance.service';
 
 @Global()
 @Module({
@@ -32,7 +33,8 @@ import { AuthGuard } from './auth.guard';
     // El orden importa: primero el límite de peticiones, luego la autenticación
     { provide: APP_GUARD, useClass: ThrottlerGuard },
     { provide: APP_GUARD, useClass: AuthGuard },
+    AlcanceService,
   ],
-  exports: [JwtModule],
+  exports: [JwtModule, AlcanceService],
 })
 export class AuthModule {}

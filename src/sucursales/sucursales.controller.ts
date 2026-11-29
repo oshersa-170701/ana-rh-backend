@@ -39,8 +39,8 @@ export class SucursalesController {
     return this.sucursalesService.remove(id);
   }
 
-  /** El supervisor puede listar las sucursales de su propia empresa. */
-  @Roles('superadmin', 'admin_sucursal')
+  /** Administrador y supervisor listan las sucursales de sus empresas. */
+  @Roles('superadmin', 'admin_empresa', 'admin_sucursal')
   @Get('tenant/:tenantId')
   findByTenant(
     @Param('tenantId') tenantId: string,

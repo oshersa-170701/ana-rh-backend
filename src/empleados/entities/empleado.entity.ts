@@ -56,6 +56,10 @@ export class Empleado {
   @Column({ type: 'varchar', length: 255, nullable: true, select: false })
   password_hash!: string | null;
 
+  /** Supervisor: SUCURSAL (solo la suya) o EMPRESA (todas las de su empresa). */
+  @Column({ type: 'varchar', length: 10, default: 'SUCURSAL' })
+  alcance_supervisor!: 'SUCURSAL' | 'EMPRESA';
+
   @CreateDateColumn({ type: 'timestamp' })
   created_at!: Date;
 

@@ -1,12 +1,13 @@
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { JwtService } from '@nestjs/jwt';
-import { FindOptionsWhere, Repository } from 'typeorm';
+import { FindOptionsWhere, In, IsNull, Not, Repository } from 'typeorm';
 import { Empleado } from './entities/empleado.entity';
 import * as crypto from 'crypto';
 import * as fs from 'fs';
@@ -218,6 +219,74 @@ export class EmpleadosService {
     };
   }
 
+  /** Supervisores (empleados con acceso) de las empresas indicadas (undefined = todas). */
+  async listarSupervisores(tenantIds?: string[]) {
+    if (tenantIds && !tenantIds.length) return [];
+    return this.empleadoRepository.find({
+      where: { user: Not(IsNull()), ...(tenantIds && { tenant_id: In(tenantIds) }) },
+      relations: { empresa: true, sucursal: true },
+      select: {
+        id: true,
+        nombre_completo: true,
+        puesto: true,
+        user: true,
+        estatus: true,
+        alcance_supervisor: true,
+        tenant_id: true,
+        sucursal_id: true,
+        empresa: { id: true, nombre: true },
+        sucursal: { id: true, nombre: true },
+      },
+      order: { nombre_completo: 'ASC' },
+    });
+  }
+
+  /**
+   * Da (o actualiza) el acceso de supervisor a un empleado. La contraseña es
+   * obligatoria la primera vez; después solo si se quiere cambiar.
+   */
+  async asignarAcceso(
+    id: string,
+    datos: { user: string; password?: string; alcance: 'SUCURSAL' | 'EMPRESA' },
+  ) {
+    const empleado = await this.empleadoRepository.findOne({
+      where: { id },
+      select: { id: true, user: true, password_hash: true, estatus: true },
+    });
+    if (!empleado) throw new NotFoundException('El colaborador no existe');
+    if (!empleado.estatus) throw new BadRequestException('El colaborador está dado de baja');
+
+    const user = datos.user.trim();
+    const ocupadoEmpleado = await this.empleadoRepository.findOne({ where: { user }, select: { id: true } });
+    const [ocupadoUsuario] = await this.empleadoRepository.manager.query(
+      'SELECT 1 FROM usuarios WHERE user = ? LIMIT 1',
+      [user],
+    );
+    if ((ocupadoEmpleado && ocupadoEmpleado.id !== id) || ocupadoUsuario) {
+      throw new ConflictException('Ese usuario ya existe');
+    }
+    if (!empleado.password_hash && !datos.password) {
+      throw new BadRequestException('Asigna una contraseña');
+    }
+
+    await this.empleadoRepository.update(id, {
+      user,
+      alcance_supervisor: datos.alcance,
+      ...(datos.password && { password_hash: await bcrypt.hash(datos.password, 10) }),
+    });
+    return { id, user, alcance_supervisor: datos.alcance };
+  }
+
+  /** Quita el acceso de supervisor (el empleado sigue activo y checando). */
+  async quitarAcceso(id: string) {
+    await this.empleadoRepository.update(id, {
+      user: null,
+      password_hash: null,
+      alcance_supervisor: 'SUCURSAL',
+    });
+    return { id, acceso: false };
+  }
+
   /** Lista empleados; `filtro` limita por tenant/sucursal (supervisores). */
   async findAll(filtro: FindOptionsWhere<Empleado> = {}) {
     return await this.empleadoRepository.find({
@@ -283,12 +352,8 @@ export class EmpleadosService {
       throw new UnauthorizedException('Credenciales incorrectas');
     }
 
-    const payload: JwtPayload = {
-      sub: empleado.id,
-      rol: 'admin_sucursal',
-      tenant_id: empleado.tenant_id,
-      sucursal_id: empleado.sucursal_id,
-    };
+    // El AuthGuard recarga empresa, sucursal y alcance en cada petición
+    const payload: JwtPayload = { sub: empleado.id, rol: 'admin_sucursal' };
 
     return {
       id: empleado.id,
@@ -296,6 +361,7 @@ export class EmpleadosService {
       puesto: empleado.puesto,
       tenant_id: empleado.tenant_id,
       sucursal_id: empleado.sucursal_id,
+      alcance: empleado.alcance_supervisor,
       empresa_nombre: empleado.empresa ? empleado.empresa.nombre : 'Empresa Principal',
       sucursal_nombre: empleado.sucursal ? empleado.sucursal.nombre : 'Sucursal Base',
       token: await this.jwtService.signAsync(payload),

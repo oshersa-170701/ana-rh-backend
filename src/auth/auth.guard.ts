@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
+import { DataSource } from 'typeorm';
 import { IS_PUBLIC_KEY, ROLES_KEY } from './auth.decorators';
 import { JwtPayload, Rol } from './auth.types';
 
@@ -19,6 +20,7 @@ export class AuthGuard implements CanActivate {
   constructor(
     private readonly jwt: JwtService,
     private readonly reflector: Reflector,
+    private readonly dataSource: DataSource,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -39,12 +41,51 @@ export class AuthGuard implements CanActivate {
     } catch {
       throw new UnauthorizedException('Sesión inválida o expirada');
     }
-    request.user = payload;
+    request.user = await this.resolverSesion(payload);
 
     const roles = this.reflector.getAllAndOverride<Rol[]>(ROLES_KEY, targets);
     if (roles?.length && !roles.includes(payload.rol)) {
       throw new ForbiddenException('No tienes permisos para esta acción');
     }
     return true;
+  }
+
+  /**
+   * Recarga desde la base quién es el usuario y qué puede ver. Si lo dieron
+   * de baja, le quitaron el acceso o le cambiaron el rol, la sesión deja de
+   * valer de inmediato.
+   */
+  private async resolverSesion(payload: JwtPayload): Promise<JwtPayload> {
+    const invalida = () => new UnauthorizedException('Tu acceso cambió, vuelve a iniciar sesión');
+
+    if (payload.rol === 'superadmin' || payload.rol === 'admin_empresa') {
+      const [u] = await this.dataSource.query(
+        'SELECT rol, activo FROM usuarios WHERE id = ? LIMIT 1',
+        [payload.sub],
+      );
+      if (!u || !Number(u.activo) || u.rol !== payload.rol) throw invalida();
+      if (payload.rol === 'superadmin') return { sub: payload.sub, rol: 'superadmin' };
+      const empresas: { tenant_id: string }[] = await this.dataSource.query(
+        'SELECT tenant_id FROM usuarios_empresas WHERE usuario_id = ?',
+        [payload.sub],
+      );
+      return { sub: payload.sub, rol: 'admin_empresa', tenants: empresas.map((e) => e.tenant_id) };
+    }
+
+    if (payload.rol === 'admin_sucursal') {
+      const [e] = await this.dataSource.query(
+        'SELECT tenant_id, sucursal_id, alcance_supervisor, estatus, user FROM empleados WHERE id = ? LIMIT 1',
+        [payload.sub],
+      );
+      if (!e || !Number(e.estatus) || !e.user) throw invalida();
+      return {
+        sub: payload.sub,
+        rol: 'admin_sucursal',
+        tenant_id: e.tenant_id,
+        sucursal_id: e.sucursal_id,
+        alcance: e.alcance_supervisor === 'EMPRESA' ? 'EMPRESA' : 'SUCURSAL',
+      };
+    }
+    throw invalida();
   }
 }

@@ -10,7 +10,9 @@ import {
 import { EmpresasService } from './empresas.service';
 import { CreateEmpresaDto } from './dto/create-empresa.dto';
 import { UpdateEmpresaDto } from './dto/update-empresa.dto';
-import { Roles } from '../auth/auth.decorators';
+import { CurrentUser, Roles } from '../auth/auth.decorators';
+import type { JwtPayload } from '../auth/auth.types';
+import { assertTenant } from '../auth/tenant';
 
 @Roles('superadmin')
 @Controller('empresas')
@@ -22,14 +24,21 @@ export class EmpresasController {
     return this.empresasService.create(createEmpresaDto);
   }
 
+  /** El administrador y el supervisor solo ven sus empresas. */
+  @Roles('superadmin', 'admin_empresa', 'admin_sucursal')
   @Get()
-  findAll() {
-    return this.empresasService.findAll();
+  async findAll(@CurrentUser() user: JwtPayload) {
+    const empresas = await this.empresasService.findAll();
+    if (user.rol === 'superadmin') return empresas;
+    const propias = user.rol === 'admin_empresa' ? user.tenants ?? [] : [user.tenant_id];
+    return empresas.filter((e) => propias.includes(e.id));
   }
 
+  @Roles('superadmin', 'admin_empresa', 'admin_sucursal')
   @Get(':id')
-  findOne(@Param('id') id: string) {
-    return this.empresasService.findOne(id); // ¡Listo, sin el signo +!
+  findOne(@Param('id') id: string, @CurrentUser() user: JwtPayload) {
+    assertTenant(user, id);
+    return this.empresasService.findOne(id);
   }
 
   @Patch(':id')

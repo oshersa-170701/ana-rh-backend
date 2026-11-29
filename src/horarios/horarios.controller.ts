@@ -17,16 +17,16 @@ import {
   FiltroHorariosDto,
   UpdateHorarioDto,
 } from './dto/horario.dto';
-import { CurrentUser, Roles } from '../auth/auth.decorators';
+import { Contexto, CurrentUser, Roles } from '../auth/auth.decorators';
 import type { JwtPayload } from '../auth/auth.types';
-import { assertSucursal } from '../auth/tenant';
+import { alcanceDe, assertSucursal, filtroAlcance } from '../auth/tenant';
 import { CalendarioService } from '../calendario/calendario.service';
 
 /**
- * Horarios por sucursal. El supervisor solo ve, crea y asigna horarios de su
- * propia empresa y sucursal; el superadmin opera sobre cualquiera.
+ * Horarios por sucursal, acotados al alcance del usuario (supervisor de su
+ * sucursal o empresa, administrador de sus empresas, superadmin de todas).
  */
-@Roles('superadmin', 'admin_sucursal')
+@Roles('superadmin', 'admin_empresa', 'admin_sucursal')
 @Controller('horarios')
 export class HorariosController {
   constructor(
@@ -35,22 +35,27 @@ export class HorariosController {
   ) {}
 
   @Get()
-  listar(@Query() filtro: FiltroHorariosDto, @CurrentUser() user: JwtPayload) {
-    if (user.rol !== 'superadmin') {
-      return this.horariosService.listar({
-        tenant_id: user.tenant_id ?? '__sin_tenant__',
-        sucursal_id: user.sucursal_id ?? '__sin_sucursal__',
-      });
-    }
-    return this.horariosService.listar({
-      ...(filtro.tenant_id && { tenant_id: filtro.tenant_id }),
-      ...(filtro.sucursal_id && { sucursal_id: filtro.sucursal_id }),
-    });
+  listar(
+    @Query() filtro: FiltroHorariosDto,
+    @CurrentUser() user: JwtPayload,
+    @Contexto() ctx: { tenant_id?: string; sucursal_id?: string },
+  ) {
+    return this.horariosService.listar(
+      filtroAlcance(user, {
+        tenant_id: filtro.tenant_id ?? ctx.tenant_id,
+        sucursal_id: filtro.sucursal_id ?? ctx.sucursal_id,
+      }),
+    );
   }
 
   @Post()
-  async crear(@Body() dto: CreateHorarioDto, @CurrentUser() user: JwtPayload) {
-    const sucursalId = user.rol === 'superadmin' ? dto.sucursal_id : user.sucursal_id;
+  async crear(
+    @Body() dto: CreateHorarioDto,
+    @CurrentUser() user: JwtPayload,
+    @Contexto() ctx: { tenant_id?: string; sucursal_id?: string },
+  ) {
+    // El supervisor de sucursal siempre usa la suya; los demás la indican o usan la activa
+    const sucursalId = alcanceDe(user).sucursal_id ?? dto.sucursal_id ?? ctx.sucursal_id;
     if (!sucursalId) {
       throw new BadRequestException('Indica la sucursal del horario');
     }

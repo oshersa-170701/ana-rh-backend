@@ -12,7 +12,8 @@ import {
 import { UsuariosService } from './usuarios.service';
 import { CreateUsuarioDto } from './dto/create-usuario.dto';
 import { UpdateUsuarioDto } from './dto/update-usuario.dto';
-import { Public, Roles } from '../auth/auth.decorators';
+import { CurrentUser, Public, Roles } from '../auth/auth.decorators';
+import type { JwtPayload } from '../auth/auth.types';
 
 @Roles('superadmin')
 @Controller('usuarios')
@@ -42,6 +43,7 @@ export class UsuariosController {
     const creado = await this.usuariosService.create({
       user,
       password_hash: password,
+      rol: 'superadmin',
     });
     return { message: '¡Superadmin creado con éxito!', usuario: creado.user };
   }
@@ -62,13 +64,17 @@ export class UsuariosController {
   }
 
   @Patch(':id')
-  update(@Param('id') id: string, @Body() updateUsuarioDto: UpdateUsuarioDto) {
-    return this.usuariosService.update(id, updateUsuarioDto);
+  update(
+    @Param('id') id: string,
+    @Body() updateUsuarioDto: UpdateUsuarioDto,
+    @CurrentUser() user: JwtPayload,
+  ) {
+    return this.usuariosService.update(id, updateUsuarioDto, user.sub);
   }
 
   @Delete(':id')
-  remove(@Param('id') id: string) {
-    return this.usuariosService.remove(id);
+  remove(@Param('id') id: string, @CurrentUser() user: JwtPayload) {
+    return this.usuariosService.remove(id, user.sub);
   }
 
   @Public()

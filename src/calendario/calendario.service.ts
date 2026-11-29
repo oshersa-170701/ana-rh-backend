@@ -399,9 +399,10 @@ export class CalendarioService {
   }
 
   private async nombreDe(user: JwtPayload): Promise<string | null> {
-    if (user.rol === 'superadmin') {
+    if (user.rol === 'superadmin' || user.rol === 'admin_empresa') {
       const u = await this.dataSource.getRepository(Usuario).findOneBy({ id: user.sub });
-      return u ? `${u.user} (superadmin)` : 'superadmin';
+      const etiqueta = user.rol === 'superadmin' ? 'superadmin' : 'administrador';
+      return u ? `${u.nombre || u.user} (${etiqueta})` : etiqueta;
     }
     const e = await this.empleadoRepository.findOneBy({ id: user.sub });
     return e?.nombre_completo ?? null;

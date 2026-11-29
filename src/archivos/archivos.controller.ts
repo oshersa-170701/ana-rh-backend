@@ -14,10 +14,10 @@ const NOMBRE_FOTO = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{1
 
 /**
  * Fotos de perfil con sesión. Reemplaza al servidor estático público de
- * /uploads: solo el superadmin o el supervisor de la sucursal del empleado
- * pueden verlas.
+ * /uploads: solo quien tiene al empleado dentro de su alcance (superadmin,
+ * administrador de su empresa o su supervisor) puede verlas.
  */
-@Roles('superadmin', 'admin_sucursal')
+@Roles('superadmin', 'admin_empresa', 'admin_sucursal')
 @Controller('archivos')
 export class ArchivosController {
   constructor(
