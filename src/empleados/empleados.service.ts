@@ -169,7 +169,7 @@ export class EmpleadosService {
     return `uploads/perfiles/${nombreUnico}`;
   }
 
-  async reconocerRostro(descriptor: unknown) {
+  async reconocerRostro(descriptor: unknown, sucursalId: string) {
     if (!esDescriptorValido(descriptor)) {
       throw new BadRequestException(
         `El descriptor debe ser un arreglo de ${LONGITUD_DESCRIPTOR} números`,
@@ -182,6 +182,7 @@ export class EmpleadosService {
       .addSelect('e.face_embedding')
       .where('e.face_embedding IS NOT NULL')
       .andWhere('e.estatus = :activo', { activo: true })
+      .andWhere('e.sucursal_id = :sucursalId', { sucursalId })
       .getMany();
 
     let mejorCoincidencia: Empleado | null = null;

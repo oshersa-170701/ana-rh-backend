@@ -9,10 +9,13 @@ import {
   Delete,
   UseInterceptors,
   UploadedFile,
+  UseGuards,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { EmpleadosService } from './empleados.service';
 import { AsistenciasService } from '../asistencias/asistencias.service';
+import { KioscoActual, KioscoGuard } from '../kioscos/kiosco.guard';
+import { Kiosco } from '../kioscos/entities/kiosco.entity';
 import { CurrentUser, Public, Roles } from '../auth/auth.decorators';
 import type { JwtPayload } from '../auth/auth.types';
 import { assertSucursal } from '../auth/tenant';
@@ -117,9 +120,11 @@ export class EmpleadosController {
    */
   @Public()
   @Throttle({ default: { limit: 120, ttl: 60_000 } }) // el kiosco consulta seguido
+  @UseGuards(KioscoGuard)
   @Post('reconocer')
-  async reconocer(@Body() body: { descriptor: number[] }) {
-    const empleado = await this.empleadosService.reconocerRostro(body?.descriptor);
+  async reconocer(@Body() body: { descriptor: number[] }, @KioscoActual() kiosco: Kiosco) {
+    // Solo se compara contra el personal activo de la sucursal del kiosco
+    const empleado = await this.empleadosService.reconocerRostro(body?.descriptor, kiosco.sucursal_id);
     // 200 con reconocido:false en vez de 404: el kiosco consulta seguido y un
     // rostro desconocido es un resultado normal, no un error.
     if (!empleado) return { reconocido: false };

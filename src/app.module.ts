@@ -12,6 +12,8 @@ import { IncidenciasModule } from './incidencias/incidencias.module';
 import { NominasModule } from './nominas/nominas.module';
 import { AuthModule } from './auth/auth.module';
 import { HorariosModule } from './horarios/horarios.module';
+import { KioscosModule } from './kioscos/kioscos.module';
+import { ArchivosModule } from './archivos/archivos.module';
 
 // 🔥 IMPORTACIONES CRUCIALES PARA ROMPER EL CICLO DE METADATOS
 import { Nomina } from './nominas/entities/nomina.entity';
@@ -51,6 +53,10 @@ import { NominaDetalle } from './nomina-detalle/entities/nomina-detalle.entity';
     AuthModule,
 
     HorariosModule,
+
+    KioscosModule,
+
+    ArchivosModule,
 
     EmpresasModule,
 

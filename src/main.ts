@@ -1,7 +1,6 @@
 import { ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
-import { join } from 'path';
 // ✨ IMPORTACIÓN NECESARIA PARA EL TIPO EXPRESS
 import { NestExpressApplication } from '@nestjs/platform-express';
 import * as express from 'express'; // 👈 1. Importamos express si no lo tenías
@@ -11,10 +10,8 @@ async function bootstrap() {
   // Límite de payload: suficiente para logos en base64 (las fotos van por multipart, 5 MB)
   app.use(express.json({ limit: '10mb' }));
   app.use(express.urlencoded({ limit: '10mb', extended: true }));
-  // Servir archivos estáticos desde la carpeta 'uploads'
-  app.useStaticAssets(join(__dirname, '..', 'uploads'), {
-    prefix: '/uploads/',
-  });
+  // Las fotos de /uploads ya NO se sirven públicamente: se piden con sesión
+  // en GET /archivos/perfiles/:nombre (ver ArchivosController).
 
   // ¡Activamos el escudo de validaciones global!
   app.useGlobalPipes(

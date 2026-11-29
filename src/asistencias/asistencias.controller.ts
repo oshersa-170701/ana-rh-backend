@@ -9,10 +9,13 @@ import {
   Delete,
   Query,
   BadRequestException,
+  UseGuards,
 } from '@nestjs/common';
 import { ResumenAsistenciasQueryDto } from './dto/resumen-asistencias.dto';
 import { CrearCorreccionDto, EditarCorreccionDto, EliminarCorreccionDto } from './dto/correccion.dto';
 import { CorreccionesService } from './correcciones.service';
+import { KioscoActual, KioscoGuard } from '../kioscos/kiosco.guard';
+import { Kiosco } from '../kioscos/entities/kiosco.entity';
 import { AsistenciasService } from './asistencias.service';
 import { CreateAsistenciaDto } from './dto/create-asistencia.dto';
 import { UpdateAsistenciaDto } from './dto/update-asistencia.dto';
@@ -33,9 +36,10 @@ export class AsistenciasController {
   /** Kiosco de checado facial: público, fecha/hora las fija el servidor. */
   @Public()
   @Throttle({ default: { limit: 60, ttl: 60_000 } })
+  @UseGuards(KioscoGuard)
   @Post('kiosco')
-  registrarKiosco(@Body() dto: KioscoAsistenciaDto) {
-    return this.asistenciasService.registrarDesdeKiosco(dto);
+  registrarKiosco(@Body() dto: KioscoAsistenciaDto, @KioscoActual() kiosco: Kiosco) {
+    return this.asistenciasService.registrarDesdeKiosco(dto, kiosco);
   }
 
   /**

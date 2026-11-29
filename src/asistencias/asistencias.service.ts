@@ -1,4 +1,5 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { Kiosco } from '../kioscos/entities/kiosco.entity';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { CreateAsistenciaDto } from './dto/create-asistencia.dto';
@@ -120,8 +121,12 @@ export class AsistenciasService {
    * eventos del día vayan en orden (ENTRADA → INICIO_ALMUERZO → FIN_ALMUERZO → SALIDA,
    * permitiendo omitir el almuerzo) y sin duplicados.
    */
-  async registrarDesdeKiosco(dto: KioscoAsistenciaDto) {
+  async registrarDesdeKiosco(dto: KioscoAsistenciaDto, kiosco: Kiosco) {
     const empleado = await this.obtenerEmpleado(dto.empleado_id);
+    // Una tableta solo registra a personal de su propia sucursal
+    if (empleado.sucursal_id !== kiosco.sucursal_id) {
+      throw new ForbiddenException('Este colaborador no pertenece a la sucursal de este kiosco');
+    }
     if (!empleado.estatus) {
       throw new BadRequestException('El colaborador se encuentra Inactivo en el sistema');
     }
@@ -147,6 +152,7 @@ export class AsistenciasService {
       tipo_evento: dto.tipo_evento,
       metodo_validacion: MetodoValidacion.FACIAL,
       score_confianza_ia: dto.score_confianza_ia ?? undefined,
+      kiosco_id: kiosco.id,
     });
     await this.asistenciaRepository.save(nueva);
 
