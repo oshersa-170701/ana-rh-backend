@@ -24,8 +24,27 @@ export class NominaDetalle {
   @Column({ type: 'int', default: 0 })
   dias_asistidos!: number;
 
+  /** Días sin checadas cubiertos por incidencia de vacaciones (se pagan). */
+  @Column({ type: 'int', default: 0 })
+  dias_vacaciones!: number;
+
+  /** Días sin checadas cubiertos por permiso (no se pagan). */
+  @Column({ type: 'int', default: 0 })
+  dias_permiso!: number;
+
   @Column({ type: 'int', default: 0 })
   faltas!: number;
+
+  /** Días con entrada pero sin salida: no se pagan hasta corregirlos. */
+  @Column({ type: 'int', default: 0 })
+  dias_sin_salida!: number;
+
+  /** Informativos: no generan descuento. */
+  @Column({ type: 'int', default: 0 })
+  retardos!: number;
+
+  @Column({ type: 'int', default: 0 })
+  minutos_retardo!: number;
 
   @Column({ type: 'decimal', precision: 5, scale: 2, default: 0 })
   horas_extra!: number;

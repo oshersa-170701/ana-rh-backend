@@ -9,7 +9,7 @@ import { randomUUID } from 'crypto';
 
 import { CheckAsistenciaDto } from './dto/check-asistencia.dto';
 import { Empleado } from 'src/empleados/entities/empleado.entity';
-import { Incidencia } from 'src/incidencias/entities/incidencia.entity';
+import { Incidencia, TipoIncidencia } from 'src/incidencias/entities/incidencia.entity';
 import { KioscoAsistenciaDto } from './dto/kiosco-asistencia.dto';
 import { ahoraLocal, evaluarBotones, horaAMinutos } from '../horarios/reglas-kiosco';
 import { Horario } from '../horarios/entities/horario.entity';
@@ -21,6 +21,22 @@ import {
 
 /** Rango máximo que puede pedir el resumen (≈ 3 meses). */
 const MAX_DIAS_RESUMEN = 93;
+
+/** Fechas 'YYYY-MM-DD' de desde a hasta, inclusive. */
+function* rangoDeFechas(desde: string, hasta: string): Generator<string> {
+  const d = new Date(`${desde}T12:00:00`);
+  const fin = new Date(`${hasta}T12:00:00`);
+  while (d <= fin) {
+    yield fechaHoraLocal(d).fecha;
+    d.setDate(d.getDate() + 1);
+  }
+}
+
+/** Día ISO de una fecha: 1 = lunes … 7 = domingo. */
+function diaIsoDeFecha(fecha: string): number {
+  const dia = new Date(`${fecha}T12:00:00`).getDay();
+  return dia === 0 ? 7 : dia;
+}
 
 /** 'HH:MM:SS' → minutos desde medianoche. */
 function aMinutos(hora: string): number {
@@ -142,7 +158,10 @@ export class AsistenciasService {
    * horas trabajadas, estado del día e incidencias. Los filtros de empresa
    * y sucursal ya vienen resueltos (el controller los fuerza para supervisores).
    */
-  async resumenDiario(filtros: ResumenAsistenciasQueryDto) {
+  async resumenDiario(
+    filtros: ResumenAsistenciasQueryDto,
+    opciones: { sinLimiteDeRango?: boolean } = {},
+  ) {
     const { desde, hasta, tenant_id, sucursal_id, empleado_id } = filtros;
 
     const inicio = new Date(`${desde}T00:00:00`);
@@ -153,7 +172,10 @@ export class AsistenciasService {
     if (inicio > fin) {
       throw new BadRequestException('"desde" no puede ser posterior a "hasta"');
     }
-    if ((fin.getTime() - inicio.getTime()) / 86_400_000 + 1 > MAX_DIAS_RESUMEN) {
+    if (
+      !opciones.sinLimiteDeRango &&
+      (fin.getTime() - inicio.getTime()) / 86_400_000 + 1 > MAX_DIAS_RESUMEN
+    ) {
       throw new BadRequestException(`El rango máximo es de ${MAX_DIAS_RESUMEN} días`);
     }
 
@@ -181,9 +203,20 @@ export class AsistenciasService {
       if (empleado_id) qb.andWhere(`${alias}.empleado_id = :empleado_id`, { empleado_id });
     }
 
-    const [asistencias, incidencias] = await Promise.all([
+    // Empleados activos con horario: sus días laborales sin checadas cuentan como falta
+    const conHorarioQb = this.empleadoRepository
+      .createQueryBuilder('e')
+      .innerJoinAndSelect('e.horario', 'h')
+      .leftJoinAndSelect('e.sucursal', 's')
+      .where('e.estatus = :activo', { activo: true });
+    if (tenant_id) conHorarioQb.andWhere('e.tenant_id = :tenant_id', { tenant_id });
+    if (sucursal_id) conHorarioQb.andWhere('e.sucursal_id = :sucursal_id', { sucursal_id });
+    if (empleado_id) conHorarioQb.andWhere('e.id = :empleado_id', { empleado_id });
+
+    const [asistencias, incidencias, empleadosConHorario] = await Promise.all([
       asistenciasQb.orderBy('a.fecha', 'DESC').addOrderBy('a.hora', 'ASC').getMany(),
       incidenciasQb.getMany(),
+      conHorarioQb.getMany(),
     ]);
 
     const hoy = fechaHoraLocal().fecha;
@@ -270,6 +303,23 @@ export class AsistenciasService {
       obtenerDia(i.empleado, i.fecha).incidencias.push(i);
     }
 
+    // Días laborales esperados (desde el alta del empleado y hasta hoy; hoy
+    // solo cuenta una vez pasada su hora de salida).
+    const esperados = new Set<string>();
+    const ahora = fechaHoraLocal();
+    for (const empleado of empleadosConHorario) {
+      const horario = empleado.horario!;
+      horariosPorEmpleado.set(empleado.id, horario);
+      const alta = empleado.created_at ? fechaHoraLocal(new Date(empleado.created_at)).fecha : desde;
+      for (const fecha of rangoDeFechas(desde, hasta)) {
+        if (fecha < alta || fecha > hoy) continue;
+        if (fecha === hoy && ahora.hora < horario.hora_salida) continue;
+        if (!horario.dias_laborales.includes(diaIsoDeFecha(fecha))) continue;
+        esperados.add(`${empleado.id}|${fecha}`);
+        obtenerDia(empleado, fecha);
+      }
+    }
+
     for (const dia of dias.values()) {
       if (dia.inicio_almuerzo && dia.fin_almuerzo) {
         const almuerzo = aMinutos(dia.fin_almuerzo) - aMinutos(dia.inicio_almuerzo);
@@ -280,10 +330,11 @@ export class AsistenciasService {
         dia.minutos_trabajados =
           jornada >= 0 ? Math.max(0, Math.round(jornada - (dia.minutos_almuerzo ?? 0))) : null;
       }
-      dia.estado = this.estadoDelDia(dia, hoy);
+      dia.estado = this.estadoDelDia(dia, hoy, esperados.has(`${dia.empleado.id}|${dia.fecha}`));
 
       const horario = horariosPorEmpleado.get(dia.empleado.id);
-      if (horario && dia.entrada) {
+      // El retardo solo aplica en días laborales del horario
+      if (horario && dia.entrada && horario.dias_laborales.includes(diaIsoDeFecha(dia.fecha))) {
         const tarde = Math.round(aMinutos(dia.entrada) - horaAMinutos(horario.hora_entrada));
         dia.minutos_retardo = tarde > horario.tolerancia_min ? tarde : 0;
       }
@@ -307,15 +358,22 @@ export class AsistenciasService {
         minutos_trabajados: filas.reduce((s, f) => s + (f.minutos_trabajados ?? 0), 0),
         incidencias: incidencias.length,
         retardos: filas.filter((f) => (f.minutos_retardo ?? 0) > 0).length,
+        faltas: filas.filter((f) => f.estado === 'FALTA').length,
+        dias_vacaciones: filas.filter((f) => f.estado === 'VACACIONES').length,
+        dias_permiso: filas.filter((f) => f.estado === 'PERMISO').length,
         empleados: new Set(conEntrada.map((f) => f.empleado.id)).size,
       },
       dias: filas,
     };
   }
 
-  private estadoDelDia(dia: DiaAsistencia, hoy: string): EstadoDia {
+  private estadoDelDia(dia: DiaAsistencia, hoy: string, esLaboral: boolean): EstadoDia {
     const almuerzoAbierto = !!dia.inicio_almuerzo !== !!dia.fin_almuerzo;
     if (!dia.entrada && !dia.salida && !dia.inicio_almuerzo && !dia.fin_almuerzo) {
+      const tipos = (dia.incidencias as Incidencia[]).map((i) => i.tipo);
+      if (tipos.includes(TipoIncidencia.VACACIONES)) return 'VACACIONES';
+      if (tipos.includes(TipoIncidencia.PERMISO)) return 'PERMISO';
+      if (tipos.includes(TipoIncidencia.FALTA) || esLaboral) return 'FALTA';
       return 'SIN_REGISTRO';
     }
     if (!dia.entrada) return 'INCOMPLETO';

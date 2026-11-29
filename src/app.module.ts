@@ -40,9 +40,12 @@ import { NominaDetalle } from './nomina-detalle/entities/nomina-detalle.entity';
       autoLoadEntities: true, // Sigue cargando automáticamente las demás (Asistencia, Empleado, etc.)
       synchronize: false, // ¡Muy importante en false! Porque ya creamos nuestras tablas con el script SQL
       // MySQL (contenedor en UTC) guarda los TIMESTAMP en UTC; sin esto el driver los
-      // leía como hora local y created_at salía desfasado 6 h. Las columnas date/time
-      // (fecha y hora de asistencias) son texto y no se ven afectadas.
+      // leía como hora local y created_at salía desfasado 6 h.
       timezone: 'Z',
+      // Las columnas DATE (fechas de asistencia, periodos de nómina) se leen como
+      // texto 'YYYY-MM-DD'. Si el driver las convierte a Date, con timezone 'Z' quedan
+      // a medianoche UTC y en México se recorren al día anterior.
+      dateStrings: ['DATE'],
     }),
 
     AuthModule,

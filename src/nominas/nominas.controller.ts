@@ -68,6 +68,14 @@ export class NominasController {
     return this.nominasService.remove(id);
   }
 
+  /** Recalcula una nómina en BORRADOR con las asistencias actuales (tras correcciones). */
+  @Post(':id/recalcular')
+  async recalcular(@Param('id') id: string, @CurrentUser() user: JwtPayload) {
+    const nomina = await this.nominasService.findOne(id);
+    assertTenant(user, nomina.tenant_id);
+    return this.nominasService.recalcular(id);
+  }
+
   @Patch(':id/estatus')
   async actualizarEstatus(
     @Param('id') id: string,

@@ -28,6 +28,12 @@ export type EstadoDia =
   | 'EN_CURSO'
   | 'SIN_SALIDA'
   | 'INCOMPLETO'
+  /** Día laboral (según horario) sin ninguna checada, o con incidencia FALTA. */
+  | 'FALTA'
+  /** Día sin checadas cubierto por una incidencia de vacaciones. */
+  | 'VACACIONES'
+  /** Día sin checadas cubierto por una incidencia de permiso. */
+  | 'PERMISO'
   | 'SIN_REGISTRO';
 
 export interface DiaAsistencia {
