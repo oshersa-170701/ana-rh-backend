@@ -8,7 +8,7 @@ export class Usuario {
   @Column({ type: 'varchar', length: 100, unique: true, name: 'user' }) // 👈 Cambiado a user
   user!: string;
 
-  @Column({ type: 'varchar', length: 255 })
+  @Column({ type: 'varchar', length: 255, select: false })
   password_hash!: string;
 
   @CreateDateColumn({ type: 'timestamp' })

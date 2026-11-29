@@ -8,6 +8,7 @@ import {
 } from 'typeorm';
 import { Empresa } from '../../empresas/entities/empresa.entity';
 import { Sucursale } from 'src/sucursales/entities/sucursales.entity';
+import { Horario } from '../../horarios/entities/horario.entity';
 // Asegúrate de tener export class Sucursal {} en su archivo
 @Entity('empleados')
 export class Empleado {
@@ -40,7 +41,8 @@ export class Empleado {
   @Column({ type: 'varchar', length: 255, nullable: true })
   foto_perfil_url!: string;
 
-  @Column({ type: 'json', nullable: true })
+  // select:false → nunca sale en consultas/relaciones salvo que se pida explícitamente
+  @Column({ type: 'json', nullable: true, select: false })
   face_embedding!: any;
 
   @Column({ type: 'boolean', default: true })
@@ -51,7 +53,7 @@ export class Empleado {
   user!: string | null;
 
   // ✨ NUEVA COLUMNA: Hash de contraseña con espacio seguro para bcrypt
-  @Column({ type: 'varchar', length: 255, nullable: true })
+  @Column({ type: 'varchar', length: 255, nullable: true, select: false })
   password_hash!: string | null;
 
   @CreateDateColumn({ type: 'timestamp' })
@@ -65,4 +67,12 @@ export class Empleado {
   @ManyToOne(() => Sucursale)
   @JoinColumn({ name: 'sucursal_id' })
   sucursal!: Sucursale;
+
+  /** Horario asignado (null = sin horario; el kiosco solo valida la secuencia). */
+  @Column({ type: 'varchar', length: 36, nullable: true })
+  horario_id!: string | null;
+
+  @ManyToOne(() => Horario, { onDelete: 'SET NULL' })
+  @JoinColumn({ name: 'horario_id' })
+  horario!: Horario | null;
 }

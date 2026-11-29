@@ -2,7 +2,11 @@ import { Controller, Get, Post, Body, Patch, Param, Delete } from '@nestjs/commo
 import { SucursalesService } from './sucursales.service';
 import { CreateSucursaleDto } from './dto/create-sucursale.dto';
 import { UpdateSucursaleDto } from './dto/update-sucursale.dto';
+import { CurrentUser, Roles } from '../auth/auth.decorators';
+import type { JwtPayload } from '../auth/auth.types';
+import { assertTenant } from '../auth/tenant';
 
+@Roles('superadmin')
 @Controller('sucursales')
 export class SucursalesController {
   constructor(private readonly sucursalesService: SucursalesService) {}
@@ -34,9 +38,15 @@ export class SucursalesController {
   remove(@Param('id') id: string) {
     return this.sucursalesService.remove(id);
   }
-  // ✨ NUEVO ENDPOINT: Filtra y expone las sucursales por Tenant (Empresa)
+
+  /** El supervisor puede listar las sucursales de su propia empresa. */
+  @Roles('superadmin', 'admin_sucursal')
   @Get('tenant/:tenantId')
-  findByTenant(@Param('tenantId') tenantId: string) {
+  findByTenant(
+    @Param('tenantId') tenantId: string,
+    @CurrentUser() user: JwtPayload,
+  ) {
+    assertTenant(user, tenantId);
     return this.sucursalesService.findByTenant(tenantId);
   }
 }

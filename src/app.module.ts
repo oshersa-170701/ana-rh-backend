@@ -10,6 +10,8 @@ import { EmpleadosModule } from './empleados/empleados.module';
 import { AsistenciasModule } from './asistencias/asistencias.module';
 import { IncidenciasModule } from './incidencias/incidencias.module';
 import { NominasModule } from './nominas/nominas.module';
+import { AuthModule } from './auth/auth.module';
+import { HorariosModule } from './horarios/horarios.module';
 
 // 🔥 IMPORTACIONES CRUCIALES PARA ROMPER EL CICLO DE METADATOS
 import { Nomina } from './nominas/entities/nomina.entity';
@@ -38,6 +40,10 @@ import { NominaDetalle } from './nomina-detalle/entities/nomina-detalle.entity';
       autoLoadEntities: true, // Sigue cargando automáticamente las demás (Asistencia, Empleado, etc.)
       synchronize: false, // ¡Muy importante en false! Porque ya creamos nuestras tablas con el script SQL
     }),
+
+    AuthModule,
+
+    HorariosModule,
 
     EmpresasModule,
 
