@@ -1,4 +1,5 @@
 import { IsOptional, IsUUID, Matches } from 'class-validator';
+import type { TipoDia } from '../../calendario/resolver-dia';
 
 const FECHA = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -34,6 +35,12 @@ export type EstadoDia =
   | 'VACACIONES'
   /** Día sin checadas cubierto por una incidencia de permiso. */
   | 'PERMISO'
+  /** Falta que se repuso trabajando el día de reposición. */
+  | 'FALTA_REPUESTA'
+  /** Día de descanso otorgado (excepción del calendario). */
+  | 'DESCANSO'
+  /** Festivo o cierre de la empresa/sucursal. */
+  | 'INHABIL'
   | 'SIN_REGISTRO';
 
 export interface DiaAsistencia {
@@ -68,6 +75,20 @@ export interface DiaAsistencia {
   }[];
   /** true si alguna checada del día fue capturada o corregida a mano. */
   corregido: boolean;
+  /** Cómo quedó el día en el calendario laboral (ver calendario/resolver-dia.ts). */
+  tipo_dia: TipoDia;
+  motivo_dia: string | null;
+  /** El día es festivo o cierre (aunque se haya trabajado como día extra). */
+  es_inhabil: boolean;
+  /** Se paga aunque no se trabaje (inhábil pagado o descanso con goce). */
+  pagado_sin_trabajar: boolean;
+  excepcion: {
+    id: string;
+    tipo: string;
+    con_goce: boolean | null;
+    repone_fecha: string | null;
+    motivo: string;
+  } | null;
   estado: EstadoDia;
   incidencias: unknown[];
 }

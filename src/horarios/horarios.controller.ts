@@ -20,6 +20,7 @@ import {
 import { CurrentUser, Roles } from '../auth/auth.decorators';
 import type { JwtPayload } from '../auth/auth.types';
 import { assertSucursal } from '../auth/tenant';
+import { CalendarioService } from '../calendario/calendario.service';
 
 /**
  * Horarios por sucursal. El supervisor solo ve, crea y asigna horarios de su
@@ -28,7 +29,10 @@ import { assertSucursal } from '../auth/tenant';
 @Roles('superadmin', 'admin_sucursal')
 @Controller('horarios')
 export class HorariosController {
-  constructor(private readonly horariosService: HorariosService) {}
+  constructor(
+    private readonly horariosService: HorariosService,
+    private readonly calendarioService: CalendarioService,
+  ) {}
 
   @Get()
   listar(@Query() filtro: FiltroHorariosDto, @CurrentUser() user: JwtPayload) {
@@ -70,8 +74,14 @@ export class HorariosController {
       : null;
     if (horario) {
       assertSucursal(user, horario.tenant_id, horario.sucursal_id);
+      if (horario.sucursal_id !== empleado.sucursal_id) {
+        throw new BadRequestException('El horario pertenece a otra sucursal que la del empleado');
+      }
     }
-    return this.horariosService.asignar(empleado, horario);
+    // Historial: aplica desde la fecha indicada sin alterar los días anteriores
+    const d = new Date();
+    const hoy = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    return this.calendarioService.asignarHorario(empleado, horario, dto.desde ?? hoy, user);
   }
 
   @Patch(':id')

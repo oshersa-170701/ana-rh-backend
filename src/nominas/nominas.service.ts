@@ -24,19 +24,27 @@ const SIGUIENTE_ESTATUS: Partial<Record<EstatusNomina, EstatusNomina>> = {
 const redondear = (n: number) => Math.round(n * 100) / 100;
 
 /**
- * Reglas de cálculo por empleado (a partir del resumen diario del periodo):
- *  - Días pagados = días con entrada y salida + días de VACACIONES.
- *  - No se pagan: FALTA (automática por horario o incidencia), PERMISO y
- *    días SIN SALIDA (deben corregirse antes de timbrar).
- *  - Retardos: solo informativos, no descuentan.
- *  - Horas extra: incidencias HORA_EXTRA aprobadas, al doble del valor hora
- *    (salario diario / 8).
+ * Reglas de cálculo por empleado (a partir del resumen diario del periodo,
+ * que ya resolvió cada día con el calendario laboral):
+ *  - Días normales trabajados (entrada y salida), incluida la reposición: 1×.
+ *  - Vacaciones, festivos/cierres pagados y descansos con goce: 1× sin trabajar.
+ *  - Día extra trabajado en su descanso: 2× (art. 73 LFT, servicio prestado).
+ *  - Festivo trabajado: 3× (art. 75 LFT: el día pagado más el doble).
+ *  - No se pagan: FALTA, PERMISO, descanso sin goce y días SIN SALIDA
+ *    (deben corregirse antes de timbrar). Una falta repuesta no se paga, pero
+ *    su reposición trabajada sí, así que el efecto neto es como no haber faltado.
+ *  - Retardos: solo informativos. Horas extra: incidencias aprobadas, al doble.
  */
 export function calcularDetalle(empleado: Empleado, dias: DiaAsistencia[]) {
-  const trabajados = dias.filter((d) => d.entrada && d.salida).length;
+  const trabajado = (d: DiaAsistencia) => !!(d.entrada && d.salida);
+  const festivosTrabajados = dias.filter((d) => trabajado(d) && d.es_inhabil).length;
+  const diasExtra = dias.filter((d) => trabajado(d) && !d.es_inhabil && d.tipo_dia === 'DIA_EXTRA').length;
+  const trabajados = dias.filter((d) => trabajado(d) && !d.es_inhabil && d.tipo_dia !== 'DIA_EXTRA').length;
+  const pagadosSinTrabajar = dias.filter((d) => !trabajado(d) && d.pagado_sin_trabajar).length;
   const vacaciones = dias.filter((d) => d.estado === 'VACACIONES').length;
   const permisos = dias.filter((d) => d.estado === 'PERMISO').length;
   const faltas = dias.filter((d) => d.estado === 'FALTA').length;
+  const faltasRepuestas = dias.filter((d) => d.estado === 'FALTA_REPUESTA').length;
   const sinSalida = dias.filter((d) => d.estado === 'SIN_SALIDA' || d.estado === 'EN_CURSO').length;
   const conRetardo = dias.filter((d) => (d.minutos_retardo ?? 0) > 0);
 
@@ -46,21 +54,27 @@ export function calcularDetalle(empleado: Empleado, dias: DiaAsistencia[]) {
     .reduce((suma, i) => suma + Number(i.cantidad_horas), 0);
 
   const salarioDiario = Number(empleado.salario_diario) || 0;
-  const pagoBase = (trabajados + vacaciones) * salarioDiario;
+  const pagoBase = (trabajados + vacaciones + pagadosSinTrabajar) * salarioDiario;
   const pagoHorasExtra = horasExtra * (salarioDiario / 8) * 2;
+  const pagoDiasEspeciales = (diasExtra * 2 + festivosTrabajados * 3) * salarioDiario;
 
   return {
     dias_asistidos: trabajados,
     dias_vacaciones: vacaciones,
     dias_permiso: permisos,
+    dias_pagados_sin_trabajar: pagadosSinTrabajar,
     faltas,
+    faltas_repuestas: faltasRepuestas,
+    dias_extra: diasExtra,
+    festivos_trabajados: festivosTrabajados,
     dias_sin_salida: sinSalida,
     retardos: conRetardo.length,
     minutos_retardo: conRetardo.reduce((s, d) => s + (d.minutos_retardo ?? 0), 0),
     horas_extra: redondear(horasExtra),
     pago_base: redondear(pagoBase),
     pago_horas_extra: redondear(pagoHorasExtra),
-    total_neto: redondear(pagoBase + pagoHorasExtra),
+    pago_dias_especiales: redondear(pagoDiasEspeciales),
+    total_neto: redondear(pagoBase + pagoHorasExtra + pagoDiasEspeciales),
   };
 }
 

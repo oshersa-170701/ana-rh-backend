@@ -1,6 +1,6 @@
 import { TipoEvento } from '../asistencias/entities/asistencia.entity';
 import { Horario } from './entities/horario.entity';
-import { evaluarBotones, horaAMinutos } from './reglas-kiosco';
+import { evaluarBotones, evaluarBotonesDia, horaAMinutos } from './reglas-kiosco';
 
 const { ENTRADA, INICIO_ALMUERZO, FIN_ALMUERZO, SALIDA } = TipoEvento;
 
@@ -85,6 +85,21 @@ describe('evaluarBotones', () => {
         lunes('14:00'),
       );
       expect(b[INICIO_ALMUERZO]).toEqual({ habilitado: false, motivo: 'Tu horario no incluye comida' });
+    });
+
+    it('día resuelto por el calendario: reposición en sábado sí habilita la entrada', () => {
+      const b = evaluarBotonesDia({ laboral: true, horario: horario(), motivo: null }, [], horaAMinutos('09:00'));
+      expect(b[ENTRADA].habilitado).toBe(true);
+    });
+
+    it('día resuelto por el calendario: festivo bloquea con su motivo', () => {
+      const b = evaluarBotonesDia(
+        { laboral: false, horario: horario(), motivo: 'Día inhábil: Navidad' },
+        [],
+        horaAMinutos('09:00'),
+      );
+      expect(habilitados(b)).toEqual([]);
+      expect(b[ENTRADA].motivo).toBe('Día inhábil: Navidad');
     });
 
     it('en día no laboral no habilita nada', () => {

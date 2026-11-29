@@ -75,6 +75,11 @@ export class AsignarHorarioDto {
   @ValidateIf((o) => o.horario_id !== null)
   @IsUUID('4', { message: 'horario_id debe ser un UUID válido' })
   horario_id!: string | null;
+
+  /** Desde qué fecha aplica (por defecto hoy). Los días anteriores conservan su horario. */
+  @IsOptional()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'desde debe tener formato YYYY-MM-DD' })
+  desde?: string;
 }
 
 export class FiltroHorariosDto {

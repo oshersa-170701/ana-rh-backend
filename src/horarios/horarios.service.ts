@@ -93,16 +93,6 @@ export class HorariosService {
     return { eliminado: true };
   }
 
-  async asignar(empleado: Empleado, horario: Horario | null) {
-    if (horario && horario.sucursal_id !== empleado.sucursal_id) {
-      throw new BadRequestException(
-        'El horario pertenece a otra sucursal que la del empleado',
-      );
-    }
-    await this.empleadoRepository.update(empleado.id, { horario_id: horario?.id ?? null });
-    return { empleado_id: empleado.id, horario_id: horario?.id ?? null };
-  }
-
   private normalizar<T extends Partial<CreateHorarioDto>>(dto: T) {
     const datos: Partial<Horario> = {};
     if (dto.nombre !== undefined) datos.nombre = dto.nombre.trim();

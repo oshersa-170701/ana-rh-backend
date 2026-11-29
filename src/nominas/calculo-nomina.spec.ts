@@ -21,6 +21,11 @@ function dia(estado: EstadoDia, parcial: Partial<DiaAsistencia> = {}): DiaAsiste
     metodo: null,
     eventos: [],
     corregido: false,
+    tipo_dia: 'LABORAL',
+    motivo_dia: null,
+    es_inhabil: false,
+    pagado_sin_trabajar: false,
+    excepcion: null,
     estado,
     incidencias: [],
     ...parcial,
@@ -44,6 +49,38 @@ describe('calcularDetalle', () => {
     expect(r.dias_permiso).toBe(1);
     expect(r.dias_sin_salida).toBe(1);
     expect(r.pago_base).toBe(4 * 400);
+  });
+
+  it('festivos pagados y descansos con goce se pagan sin trabajar; sin goce no', () => {
+    const r = calcularDetalle(empleado, [
+      dia('INHABIL', { tipo_dia: 'INHABIL', es_inhabil: true, pagado_sin_trabajar: true }),
+      dia('DESCANSO', { tipo_dia: 'DESCANSO_OTORGADO', pagado_sin_trabajar: true }),
+      dia('DESCANSO', { tipo_dia: 'DESCANSO_OTORGADO', pagado_sin_trabajar: false }),
+    ]);
+    expect(r.dias_pagados_sin_trabajar).toBe(2);
+    expect(r.pago_base).toBe(800);
+  });
+
+  it('día extra trabajado se paga al doble y festivo trabajado al triple', () => {
+    const r = calcularDetalle(empleado, [
+      dia('COMPLETO', { tipo_dia: 'DIA_EXTRA' }),
+      dia('COMPLETO', { tipo_dia: 'DIA_EXTRA', es_inhabil: true }),
+    ]);
+    expect(r.dias_extra).toBe(1);
+    expect(r.festivos_trabajados).toBe(1);
+    expect(r.dias_asistidos).toBe(0);
+    expect(r.pago_dias_especiales).toBe(2 * 400 + 3 * 400);
+    expect(r.total_neto).toBe(5 * 400);
+  });
+
+  it('falta repuesta: no se paga la falta, sí la reposición trabajada', () => {
+    const r = calcularDetalle(empleado, [
+      dia('FALTA_REPUESTA'),
+      dia('COMPLETO', { tipo_dia: 'REPOSICION' }),
+    ]);
+    expect(r.faltas).toBe(0);
+    expect(r.faltas_repuestas).toBe(1);
+    expect(r.pago_base).toBe(400);
   });
 
   it('los retardos se reportan pero no descuentan', () => {

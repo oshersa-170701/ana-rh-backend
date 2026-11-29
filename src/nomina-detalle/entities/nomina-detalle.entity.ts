@@ -32,8 +32,24 @@ export class NominaDetalle {
   @Column({ type: 'int', default: 0 })
   dias_permiso!: number;
 
+  /** Festivos/cierres pagados y descansos con goce (se pagan sin trabajar). */
+  @Column({ type: 'int', default: 0 })
+  dias_pagados_sin_trabajar!: number;
+
   @Column({ type: 'int', default: 0 })
   faltas!: number;
+
+  /** Faltas compensadas con un día de reposición trabajado. */
+  @Column({ type: 'int', default: 0 })
+  faltas_repuestas!: number;
+
+  /** Días de descanso trabajados (se pagan al doble). */
+  @Column({ type: 'int', default: 0 })
+  dias_extra!: number;
+
+  /** Festivos trabajados (se pagan al triple). */
+  @Column({ type: 'int', default: 0 })
+  festivos_trabajados!: number;
 
   /** Días con entrada pero sin salida: no se pagan hasta corregirlos. */
   @Column({ type: 'int', default: 0 })
@@ -54,6 +70,10 @@ export class NominaDetalle {
 
   @Column({ type: 'decimal', precision: 10, scale: 2, default: 0 })
   pago_horas_extra!: number;
+
+  /** Pago de días extra (2×) y festivos trabajados (3×). */
+  @Column({ type: 'decimal', precision: 10, scale: 2, default: 0 })
+  pago_dias_especiales!: number;
 
   @Column({ type: 'decimal', precision: 10, scale: 2, default: 0 })
   total_neto!: number;

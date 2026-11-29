@@ -65,6 +65,37 @@ export function evaluarBotones(
   eventosHoy: TipoEvento[],
   ahora: Ahora,
 ): BotonesKiosco {
+  // Sin calendario: el día es laboral si su horario incluye ese día de la semana
+  if (!horario) return evaluarBotonesDia(null, eventosHoy, ahora.minutos);
+  const laboral = horario.dias_laborales.includes(ahora.diaSemana);
+  return evaluarBotonesDia(
+    { laboral, horario, motivo: laboral ? null : 'Hoy no es día laboral en tu horario' },
+    eventosHoy,
+    ahora.minutos,
+  );
+}
+
+/** Día ya resuelto por el calendario (festivos, descansos, reposiciones, turnos especiales). */
+export interface DiaKiosco {
+  laboral: boolean;
+  horario: Horario | null;
+  motivo: string | null;
+}
+
+/**
+ * Igual que evaluarBotones, pero con el día resuelto por el calendario laboral:
+ *  - dia null (sin horario): solo reglas de secuencia.
+ *  - dia no laboral (descanso, festivo, descanso otorgado): ningún botón, con su motivo.
+ *  - dia laboral: ventanas del horario de ESE día (turno especial o reposición
+ *    incluidos), sin revisar el día de la semana.
+ */
+export function evaluarBotonesDia(
+  dia: DiaKiosco | null,
+  eventosHoy: TipoEvento[],
+  minutosAhora: number,
+): BotonesKiosco {
+  const horario = dia?.horario ?? null;
+  const ahora = { minutos: minutosAhora };
   const tiene = (e: TipoEvento) => eventosHoy.includes(e);
   const botones = {} as BotonesKiosco;
   const no = (motivo: string, desde?: string): EstadoBoton => ({ habilitado: false, motivo, desde });
@@ -101,15 +132,16 @@ export function evaluarBotones(
     botones[TipoEvento.SALIDA] = no('Primero registra tu regreso de comer');
   }
 
-  if (!horario) return botones;
+  if (!dia) return botones;
 
-  // 2) Horario
-  if (!horario.dias_laborales.includes(ahora.diaSemana)) {
+  // 2) Calendario: día no laboral
+  if (!dia.laboral) {
     for (const evento of orden) {
-      if (botones[evento].habilitado) botones[evento] = no('Hoy no es día laboral en tu horario');
+      if (botones[evento].habilitado) botones[evento] = no(dia.motivo ?? 'Hoy no es día laboral');
     }
     return botones;
   }
+  if (!horario) return botones;
 
   const entrada = horaAMinutos(horario.hora_entrada);
   const salida = horaAMinutos(horario.hora_salida);
