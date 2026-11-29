@@ -1,31 +1,49 @@
-import { Controller, Get, Post, Body, Patch, Param, Delete, UnauthorizedException } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
+import {
+  Controller,
+  Get,
+  Post,
+  Body,
+  Patch,
+  Param,
+  Delete,
+  BadRequestException,
+} from '@nestjs/common';
 import { UsuariosService } from './usuarios.service';
 import { CreateUsuarioDto } from './dto/create-usuario.dto';
 import { UpdateUsuarioDto } from './dto/update-usuario.dto';
+import { Public, Roles } from '../auth/auth.decorators';
 
+@Roles('superadmin')
 @Controller('usuarios')
 export class UsuariosController {
   constructor(private readonly usuariosService: UsuariosService) {}
 
-  // 🚀 ENDPOINT SEMILLA: Crea el Superadmin inicial
+  /**
+   * Crea el primer superadmin SOLO si la tabla está vacía.
+   * Las credenciales vienen de SEED_ADMIN_USER / SEED_ADMIN_PASSWORD en .env,
+   * nunca del código fuente.
+   */
+  @Public()
   @Post('seed-admin')
   async seedAdmin() {
-    const adminDto = {
-      user: 'superadmin',
-      password_hash: 'admin1234' // Contraseña inicial segura
-    };
-    
-    // Verificamos primero si ya existen usuarios para no duplicar
-    const usuarios = await this.usuariosService.findAll();
-    if (usuarios.length > 0) {
+    if ((await this.usuariosService.count()) > 0) {
       return { message: 'El sistema ya cuenta con usuarios registrados.' };
     }
 
-    const creado = await this.usuariosService.create(adminDto as any);
-    return {
-      message: '¡Superadmin creado con éxito!',
-      usuario: creado.user
-    };
+    const user = process.env.SEED_ADMIN_USER;
+    const password = process.env.SEED_ADMIN_PASSWORD;
+    if (!user || !password || password.length < 12) {
+      throw new BadRequestException(
+        'Define SEED_ADMIN_USER y SEED_ADMIN_PASSWORD (mínimo 12 caracteres) en .env',
+      );
+    }
+
+    const creado = await this.usuariosService.create({
+      user,
+      password_hash: password,
+    });
+    return { message: '¡Superadmin creado con éxito!', usuario: creado.user };
   }
 
   @Post()
@@ -52,19 +70,11 @@ export class UsuariosController {
   remove(@Param('id') id: string) {
     return this.usuariosService.remove(id);
   }
-  // Agrega esta ruta dentro de tu UsuariosController
-@Post('login')
-  async loginAdmin(@Body() body: { user: string; password_hash: string }) {
-    const resultado = await this.usuariosService.verificarAcceso(body.user, body.password_hash);
-    
-    if (!resultado.autenticado) {
-      // ✨ Corregido: Ya no usamos el import en línea
-      throw new UnauthorizedException(resultado.mensaje);
-    }
 
-    return {
-      token: resultado.token,
-      user: resultado.user
-    };
+  @Public()
+  @Throttle({ default: { limit: 10, ttl: 60_000 } }) // máx. 10 intentos/min por IP
+  @Post('login')
+  loginAdmin(@Body() body: { user: string; password_hash: string }) {
+    return this.usuariosService.verificarAcceso(body?.user, body?.password_hash);
   }
 }

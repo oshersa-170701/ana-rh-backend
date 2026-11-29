@@ -5,6 +5,7 @@ import { CreateIncidenciaDto } from './dto/create-incidencia.dto';
 import { UpdateIncidenciaDto } from './dto/update-incidencia.dto';
 import { EstatusIncidencia, Incidencia } from './entities/incidencia.entity';
 import { randomUUID } from 'crypto';
+import { Empleado } from '../empleados/entities/empleado.entity';
 
 @Injectable()
 export class IncidenciasService {
@@ -20,6 +21,12 @@ export class IncidenciasService {
       estatus: EstatusIncidencia.APROBADO, // 🔥 PARCHE DE ORO: Forzamos que siempre sea APROBADO en la inserción
     });
     return await this.incidenciaRepository.save(nuevaIncidencia);
+  }
+
+  async obtenerEmpleado(id: string) {
+    const empleado = await this.incidenciaRepository.manager.findOneBy(Empleado, { id });
+    if (!empleado) throw new NotFoundException('El colaborador no existe');
+    return empleado;
   }
 
   async findAll() {

@@ -1,3 +1,4 @@
+import { Throttle } from '@nestjs/throttler';
 import {
   Controller,
   Get,
@@ -6,16 +7,111 @@ import {
   Patch,
   Param,
   Delete,
+  Query,
+  BadRequestException,
+  UseGuards,
 } from '@nestjs/common';
+import { ResumenAsistenciasQueryDto } from './dto/resumen-asistencias.dto';
+import { CrearCorreccionDto, EditarCorreccionDto, EliminarCorreccionDto } from './dto/correccion.dto';
+import { CorreccionesService } from './correcciones.service';
+import { KioscoActual, KioscoGuard } from '../kioscos/kiosco.guard';
+import { Kiosco } from '../kioscos/entities/kiosco.entity';
 import { AsistenciasService } from './asistencias.service';
 import { CreateAsistenciaDto } from './dto/create-asistencia.dto';
 import { UpdateAsistenciaDto } from './dto/update-asistencia.dto';
 import { CheckAsistenciaDto } from './dto/check-asistencia.dto';
+import { KioscoAsistenciaDto } from './dto/kiosco-asistencia.dto';
+import { CurrentUser, Public, Roles } from '../auth/auth.decorators';
+import type { JwtPayload } from '../auth/auth.types';
+import { assertSucursal } from '../auth/tenant';
 
+@Roles('superadmin')
 @Controller('asistencias')
 export class AsistenciasController {
-  constructor(private readonly asistenciasService: AsistenciasService) {}
+  constructor(
+    private readonly asistenciasService: AsistenciasService,
+    private readonly correccionesService: CorreccionesService,
+  ) {}
 
+  /** Kiosco de checado facial: público, fecha/hora las fija el servidor. */
+  @Public()
+  @Throttle({ default: { limit: 60, ttl: 60_000 } })
+  @UseGuards(KioscoGuard)
+  @Post('kiosco')
+  registrarKiosco(@Body() dto: KioscoAsistenciaDto, @KioscoActual() kiosco: Kiosco) {
+    return this.asistenciasService.registrarDesdeKiosco(dto, kiosco);
+  }
+
+  /**
+   * Resumen diario por empleado. Debe declararse antes de GET ':id'.
+   * El supervisor queda limitado a su empresa y sucursal sin importar lo que envíe.
+   */
+  @Roles('superadmin', 'admin_sucursal')
+  @Get('resumen')
+  resumen(
+    @Query() filtros: ResumenAsistenciasQueryDto,
+    @CurrentUser() user: JwtPayload,
+  ) {
+    if (user.rol !== 'superadmin') {
+      filtros.tenant_id = user.tenant_id ?? '00000000-0000-4000-8000-000000000000';
+      filtros.sucursal_id = user.sucursal_id ?? '00000000-0000-4000-8000-000000000000';
+    }
+    return this.asistenciasService.resumenDiario(filtros);
+  }
+
+  // ── Correcciones auditadas (supervisor de la sucursal o superadmin) ──
+
+  /** Bitácora de correcciones de un empleado en un rango de fechas. */
+  @Roles('superadmin', 'admin_sucursal')
+  @Get('correcciones')
+  async historialCorrecciones(
+    @Query() filtros: ResumenAsistenciasQueryDto,
+    @CurrentUser() user: JwtPayload,
+  ) {
+    if (!filtros.empleado_id) {
+      throw new BadRequestException('Indica el empleado_id');
+    }
+    const empleado = await this.correccionesService.obtenerEmpleado(filtros.empleado_id);
+    assertSucursal(user, empleado.tenant_id, empleado.sucursal_id);
+    return this.correccionesService.historial(empleado.id, filtros.desde, filtros.hasta);
+  }
+
+  /** Agrega una checada faltante. */
+  @Roles('superadmin', 'admin_sucursal')
+  @Post('correcciones')
+  async crearCorreccion(@Body() dto: CrearCorreccionDto, @CurrentUser() user: JwtPayload) {
+    const empleado = await this.correccionesService.obtenerEmpleado(dto.empleado_id);
+    assertSucursal(user, empleado.tenant_id, empleado.sucursal_id);
+    return this.correccionesService.crear(dto, empleado, user);
+  }
+
+  /** Cambia la hora de una checada existente. */
+  @Roles('superadmin', 'admin_sucursal')
+  @Patch('correcciones/:asistenciaId')
+  async editarCorreccion(
+    @Param('asistenciaId') asistenciaId: string,
+    @Body() dto: EditarCorreccionDto,
+    @CurrentUser() user: JwtPayload,
+  ) {
+    const asistencia = await this.correccionesService.obtenerAsistencia(asistenciaId);
+    assertSucursal(user, asistencia.empleado.tenant_id, asistencia.empleado.sucursal_id);
+    return this.correccionesService.editar(asistencia, dto, user);
+  }
+
+  /** Elimina una checada registrada por error. */
+  @Roles('superadmin', 'admin_sucursal')
+  @Delete('correcciones/:asistenciaId')
+  async eliminarCorreccion(
+    @Param('asistenciaId') asistenciaId: string,
+    @Body() dto: EliminarCorreccionDto,
+    @CurrentUser() user: JwtPayload,
+  ) {
+    const asistencia = await this.correccionesService.obtenerAsistencia(asistenciaId);
+    assertSucursal(user, asistencia.empleado.tenant_id, asistencia.empleado.sucursal_id);
+    return this.correccionesService.eliminar(asistencia, dto, user);
+  }
+
+  /** Captura manual (con fecha/hora arbitrarias): solo superadmin. */
   @Post()
   create(@Body() createAsistenciaDto: CreateAsistenciaDto) {
     return this.asistenciasService.create(createAsistenciaDto);
@@ -43,18 +139,22 @@ export class AsistenciasController {
   remove(@Param('id') id: string) {
     return this.asistenciasService.remove(id);
   }
-  // 🤖 ✨ ENDPOINT DE ACCESO PARA EL KIOSCO BIOMÉTRICO
+
   @Post('checar-ia')
   registrarChecadaIA(@Body() checkAsistenciaDto: CheckAsistenciaDto) {
     return this.asistenciasService.registrarChecadaAutomatica(
       checkAsistenciaDto,
     );
   }
+
+  @Roles('superadmin', 'admin_sucursal')
   @Get('sucursal/:tenantId/:sucursalId')
   findBySucursal(
     @Param('tenantId') tenantId: string,
     @Param('sucursalId') sucursalId: string,
+    @CurrentUser() user: JwtPayload,
   ) {
+    assertSucursal(user, tenantId, sucursalId);
     return this.asistenciasService.findBySucursal(tenantId, sucursalId);
   }
 }

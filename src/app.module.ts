@@ -10,6 +10,11 @@ import { EmpleadosModule } from './empleados/empleados.module';
 import { AsistenciasModule } from './asistencias/asistencias.module';
 import { IncidenciasModule } from './incidencias/incidencias.module';
 import { NominasModule } from './nominas/nominas.module';
+import { AuthModule } from './auth/auth.module';
+import { HorariosModule } from './horarios/horarios.module';
+import { KioscosModule } from './kioscos/kioscos.module';
+import { CalendarioModule } from './calendario/calendario.module';
+import { ArchivosModule } from './archivos/archivos.module';
 
 // 🔥 IMPORTACIONES CRUCIALES PARA ROMPER EL CICLO DE METADATOS
 import { Nomina } from './nominas/entities/nomina.entity';
@@ -37,7 +42,24 @@ import { NominaDetalle } from './nomina-detalle/entities/nomina-detalle.entity';
       
       autoLoadEntities: true, // Sigue cargando automáticamente las demás (Asistencia, Empleado, etc.)
       synchronize: false, // ¡Muy importante en false! Porque ya creamos nuestras tablas con el script SQL
+      // MySQL (contenedor en UTC) guarda los TIMESTAMP en UTC; sin esto el driver los
+      // leía como hora local y created_at salía desfasado 6 h.
+      timezone: 'Z',
+      // Las columnas DATE (fechas de asistencia, periodos de nómina) se leen como
+      // texto 'YYYY-MM-DD'. Si el driver las convierte a Date, con timezone 'Z' quedan
+      // a medianoche UTC y en México se recorren al día anterior.
+      dateStrings: ['DATE'],
     }),
+
+    AuthModule,
+
+    HorariosModule,
+
+    KioscosModule,
+
+    CalendarioModule,
+
+    ArchivosModule,
 
     EmpresasModule,
 

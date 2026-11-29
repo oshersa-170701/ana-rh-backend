@@ -1,15 +1,17 @@
 import { Module } from '@nestjs/common';
 import { AsistenciasService } from './asistencias.service';
 import { AsistenciasController } from './asistencias.controller';
+import { CorreccionesService } from './correcciones.service';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { Asistencia } from './entities/asistencia.entity';
+import { CorreccionAsistencia } from './entities/correccion-asistencia.entity';
 import { Empleado } from 'src/empleados/entities/empleado.entity';
 import { Incidencia } from 'src/incidencias/entities/incidencia.entity';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([Asistencia,Empleado,Incidencia])], // ¡Registramos el repositorio!
+  imports: [TypeOrmModule.forFeature([Asistencia, CorreccionAsistencia, Empleado, Incidencia])],
   controllers: [AsistenciasController],
-  providers: [AsistenciasService],
-  exports: [AsistenciasService] // Por si llegas a ocuparlo en otro lado después
+  providers: [AsistenciasService, CorreccionesService],
+  exports: [AsistenciasService],
 })
 export class AsistenciasModule {}

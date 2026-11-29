@@ -3,9 +3,12 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { EmpleadosService } from './empleados.service';
 import { EmpleadosController } from './empleados.controller';
 import { Empleado } from './entities/empleado.entity';
-import { HttpModule } from '@nestjs/axios'; // ✨ IMPORTAR ESTO
+import { HttpModule } from '@nestjs/axios';
+import { AsistenciasModule } from '../asistencias/asistencias.module';
+
 @Module({
-  imports: [HttpModule, TypeOrmModule.forFeature([Empleado])],
+  // AsistenciasModule aporta el estado del día que el kiosco recibe al reconocer un rostro
+  imports: [HttpModule, TypeOrmModule.forFeature([Empleado]), AsistenciasModule],
   controllers: [EmpleadosController],
   providers: [EmpleadosService],
 })

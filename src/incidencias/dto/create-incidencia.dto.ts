@@ -1,4 +1,4 @@
-import { IsNotEmpty, IsEnum, IsNumber, IsUUID, Matches, IsOptional, IsString, MinLength } from 'class-validator';
+import { IsNotEmpty, IsEnum, IsNumber, IsUUID, Matches, IsOptional, IsString, MinLength, Min, Max } from 'class-validator';
 import { TipoIncidencia } from '../entities/incidencia.entity';
 
 export class CreateIncidenciaDto {
@@ -19,6 +19,8 @@ export class CreateIncidenciaDto {
   fecha!: string;
 
   @IsNumber({}, { message: 'La cantidad de horas debe ser un número' })
+  @Min(0, { message: 'La cantidad de horas no puede ser negativa' })
+  @Max(24, { message: 'La cantidad de horas no puede exceder 24' })
   @IsOptional()
   cantidad_horas?: number;
   // 🔥 NUEVA PROPIEDAD: Valida la justificación obligatoria enviada por el Supervisor

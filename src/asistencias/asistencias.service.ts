@@ -1,4 +1,5 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { Kiosco } from '../kioscos/entities/kiosco.entity';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { CreateAsistenciaDto } from './dto/create-asistencia.dto';
@@ -9,7 +10,58 @@ import { randomUUID } from 'crypto';
 
 import { CheckAsistenciaDto } from './dto/check-asistencia.dto';
 import { Empleado } from 'src/empleados/entities/empleado.entity';
-import { Incidencia } from 'src/incidencias/entities/incidencia.entity';
+import { Incidencia, TipoIncidencia } from 'src/incidencias/entities/incidencia.entity';
+import { KioscoAsistenciaDto } from './dto/kiosco-asistencia.dto';
+import { ahoraLocal, evaluarBotonesDia, horaAMinutos } from '../horarios/reglas-kiosco';
+import { CalendarioService } from '../calendario/calendario.service';
+import { DiaResuelto } from '../calendario/resolver-dia';
+import { TipoExcepcion } from '../calendario/entities/calendario.entities';
+import {
+  DiaAsistencia,
+  EstadoDia,
+  ResumenAsistenciasQueryDto,
+} from './dto/resumen-asistencias.dto';
+
+/** Rango máximo que puede pedir el resumen (≈ 3 meses). */
+const MAX_DIAS_RESUMEN = 93;
+
+/** Fechas 'YYYY-MM-DD' de desde a hasta, inclusive. */
+function* rangoDeFechas(desde: string, hasta: string): Generator<string> {
+  const d = new Date(`${desde}T12:00:00`);
+  const fin = new Date(`${hasta}T12:00:00`);
+  while (d <= fin) {
+    yield fechaHoraLocal(d).fecha;
+    d.setDate(d.getDate() + 1);
+  }
+}
+
+/** Día ISO de una fecha: 1 = lunes … 7 = domingo. */
+function diaIsoDeFecha(fecha: string): number {
+  const dia = new Date(`${fecha}T12:00:00`).getDay();
+  return dia === 0 ? 7 : dia;
+}
+
+/** 'HH:MM:SS' → minutos desde medianoche. */
+function aMinutos(hora: string): number {
+  const [h, m, s] = hora.split(':').map(Number);
+  return h * 60 + m + (s || 0) / 60;
+}
+
+const ORDEN_EVENTOS = [
+  TipoEvento.ENTRADA,
+  TipoEvento.INICIO_ALMUERZO,
+  TipoEvento.FIN_ALMUERZO,
+  TipoEvento.SALIDA,
+];
+
+/** Fecha (YYYY-MM-DD) y hora (HH:MM:SS) en la zona horaria local del servidor, no en UTC. */
+function fechaHoraLocal(ahora = new Date()) {
+  const dosDigitos = (n: number) => String(n).padStart(2, '0');
+  return {
+    fecha: `${ahora.getFullYear()}-${dosDigitos(ahora.getMonth() + 1)}-${dosDigitos(ahora.getDate())}`,
+    hora: `${dosDigitos(ahora.getHours())}:${dosDigitos(ahora.getMinutes())}:${dosDigitos(ahora.getSeconds())}`,
+  };
+}
 
 @Injectable()
 export class AsistenciasService {
@@ -20,7 +72,371 @@ export class AsistenciasService {
     private readonly empleadoRepository: Repository<Empleado>,
     @InjectRepository(Incidencia) // 🔥 INYECCIÓN DE ORO
     private readonly incidenciaRepository: Repository<Incidencia>,
+    private readonly calendarioService: CalendarioService,
   ) { }
+
+  /** Empleado dueño de una asistencia/incidencia, para validar tenant. */
+  async obtenerEmpleado(id: string) {
+    const empleado = await this.empleadoRepository.findOneBy({ id });
+    if (!empleado) {
+      throw new NotFoundException('El colaborador no está registrado en el sistema');
+    }
+    return empleado;
+  }
+
+  /**
+   * Estado del día para el kiosco: horario asignado, eventos ya registrados
+   * hoy y qué botones están habilitados (con el motivo de los que no).
+   */
+  async estadoKiosco(empleadoId: string) {
+    const empleado = await this.empleadoRepository.findOne({
+      where: { id: empleadoId },
+      relations: { horario: true },
+    });
+    if (!empleado) {
+      throw new NotFoundException('El colaborador no está registrado en el sistema');
+    }
+
+    const { fecha } = fechaHoraLocal();
+    const delDia = await this.asistenciaRepository.find({
+      where: { empleado_id: empleado.id, fecha },
+      order: { hora: 'ASC' },
+    });
+
+    // Día resuelto por el calendario: horario vigente, festivo, descanso, reposición…
+    const dia = await this.calendarioService.resolverUno(empleado, fecha);
+    const horario = dia.horario;
+    return {
+      fecha,
+      tipo_dia: dia.tipo,
+      motivo_dia: dia.motivo,
+      horario: horario && {
+        nombre: horario.nombre,
+        hora_entrada: horario.hora_entrada.slice(0, 5),
+        hora_salida: horario.hora_salida.slice(0, 5),
+        hora_inicio_comida: horario.hora_inicio_comida?.slice(0, 5) ?? null,
+        hora_fin_comida: horario.hora_fin_comida?.slice(0, 5) ?? null,
+        dias_laborales: horario.dias_laborales,
+      },
+      registros: delDia.map((a) => ({ tipo_evento: a.tipo_evento, hora: a.hora.slice(0, 5) })),
+      botones: evaluarBotonesDia(
+        dia.tipo === 'SIN_HORARIO' ? null : dia,
+        delDia.map((a) => a.tipo_evento),
+        ahoraLocal().minutos,
+      ),
+    };
+  }
+
+  /**
+   * Checada del kiosco: el servidor fija fecha/hora locales y valida que los
+   * eventos del día vayan en orden (ENTRADA → INICIO_ALMUERZO → FIN_ALMUERZO → SALIDA,
+   * permitiendo omitir el almuerzo) y sin duplicados.
+   */
+  async registrarDesdeKiosco(dto: KioscoAsistenciaDto, kiosco: Kiosco) {
+    const empleado = await this.obtenerEmpleado(dto.empleado_id);
+    // Una tableta solo registra a personal de su propia sucursal
+    if (empleado.sucursal_id !== kiosco.sucursal_id) {
+      throw new ForbiddenException('Este colaborador no pertenece a la sucursal de este kiosco');
+    }
+    if (!empleado.estatus) {
+      throw new BadRequestException('El colaborador se encuentra Inactivo en el sistema');
+    }
+    if (!empleado.tenant_id) {
+      throw new BadRequestException('El colaborador no tiene empresa asignada');
+    }
+
+    const { fecha, hora } = fechaHoraLocal();
+
+    // Mismas reglas que habilitan los botones del kiosco (secuencia + horario)
+    const estado = await this.estadoKiosco(empleado.id);
+    const boton = estado.botones[dto.tipo_evento];
+    if (!boton.habilitado) {
+      throw new BadRequestException(boton.motivo ?? 'Este registro no está permitido ahora');
+    }
+
+    const nueva = this.asistenciaRepository.create({
+      id: randomUUID(),
+      tenant_id: empleado.tenant_id,
+      empleado_id: empleado.id,
+      fecha,
+      hora,
+      tipo_evento: dto.tipo_evento,
+      metodo_validacion: MetodoValidacion.FACIAL,
+      score_confianza_ia: dto.score_confianza_ia ?? undefined,
+      kiosco_id: kiosco.id,
+    });
+    await this.asistenciaRepository.save(nueva);
+
+    return { success: true, evento: dto.tipo_evento, fecha, hora };
+  }
+
+  /**
+   * Resumen diario: una fila por empleado por día con sus cuatro marcas,
+   * horas trabajadas, estado del día e incidencias. Cada día se resuelve con el
+   * calendario laboral (horario vigente en esa fecha, días inhábiles y
+   * excepciones). Los filtros de empresa y sucursal ya vienen resueltos (el
+   * controller los fuerza para supervisores).
+   */
+  async resumenDiario(
+    filtros: ResumenAsistenciasQueryDto,
+    opciones: { sinLimiteDeRango?: boolean } = {},
+  ) {
+    const { desde, hasta, tenant_id, sucursal_id, empleado_id } = filtros;
+
+    const inicio = new Date(`${desde}T00:00:00`);
+    const fin = new Date(`${hasta}T00:00:00`);
+    if (Number.isNaN(inicio.getTime()) || Number.isNaN(fin.getTime())) {
+      throw new BadRequestException('Fechas inválidas');
+    }
+    if (inicio > fin) {
+      throw new BadRequestException('"desde" no puede ser posterior a "hasta"');
+    }
+    if (
+      !opciones.sinLimiteDeRango &&
+      (fin.getTime() - inicio.getTime()) / 86_400_000 + 1 > MAX_DIAS_RESUMEN
+    ) {
+      throw new BadRequestException(`El rango máximo es de ${MAX_DIAS_RESUMEN} días`);
+    }
+
+    const asistenciasQb = this.asistenciaRepository
+      .createQueryBuilder('a')
+      .innerJoinAndSelect('a.empleado', 'e')
+      .leftJoinAndSelect('e.sucursal', 's')
+      .where('a.fecha BETWEEN :desde AND :hasta', { desde, hasta });
+
+    const incidenciasQb = this.incidenciaRepository
+      .createQueryBuilder('i')
+      .innerJoinAndSelect('i.empleado', 'e')
+      .leftJoinAndSelect('e.sucursal', 's')
+      .leftJoinAndSelect('i.aprobador', 'aprobador')
+      .where('i.fecha BETWEEN :desde AND :hasta', { desde, hasta });
+
+    for (const [qb, alias] of [
+      [asistenciasQb, 'a'],
+      [incidenciasQb, 'i'],
+    ] as const) {
+      if (tenant_id) qb.andWhere(`${alias}.tenant_id = :tenant_id`, { tenant_id });
+      if (sucursal_id) qb.andWhere('e.sucursal_id = :sucursal_id', { sucursal_id });
+      if (empleado_id) qb.andWhere(`${alias}.empleado_id = :empleado_id`, { empleado_id });
+    }
+
+    // Empleados activos del alcance: sus días laborales sin checadas cuentan como falta
+    const activosQb = this.empleadoRepository
+      .createQueryBuilder('e')
+      .leftJoinAndSelect('e.sucursal', 's')
+      .where('e.estatus = :activo', { activo: true });
+    if (tenant_id) activosQb.andWhere('e.tenant_id = :tenant_id', { tenant_id });
+    if (sucursal_id) activosQb.andWhere('e.sucursal_id = :sucursal_id', { sucursal_id });
+    if (empleado_id) activosQb.andWhere('e.id = :empleado_id', { empleado_id });
+
+    const [asistencias, incidencias, activos] = await Promise.all([
+      asistenciasQb.orderBy('a.fecha', 'DESC').addOrderBy('a.hora', 'ASC').getMany(),
+      incidenciasQb.getMany(),
+      activosQb.getMany(),
+    ]);
+
+    // Calendario de todos los empleados involucrados en el rango
+    const empleadosPorId = new Map<string, Empleado>();
+    for (const e of [...activos, ...asistencias.map((a) => a.empleado), ...incidencias.map((i) => i.empleado)]) {
+      empleadosPorId.set(e.id, e);
+    }
+    const calendario = await this.calendarioService.contexto([...empleadosPorId.values()], desde, hasta);
+
+    const ahora = fechaHoraLocal();
+    const hoy = ahora.fecha;
+    const dias = new Map<string, DiaAsistencia>();
+    const resueltos = new Map<string, DiaResuelto>();
+
+    const resolver = (empleado: Empleado, fecha: string) => {
+      const clave = `${empleado.id}|${fecha}`;
+      let r = resueltos.get(clave);
+      if (!r) {
+        r = calendario.resolver(empleado, fecha);
+        resueltos.set(clave, r);
+      }
+      return r;
+    };
+
+    const obtenerDia = (empleado: Empleado, fecha: string): DiaAsistencia => {
+      const clave = `${empleado.id}|${fecha}`;
+      let dia = dias.get(clave);
+      if (!dia) {
+        const r = resolver(empleado, fecha);
+        dia = {
+          fecha,
+          empleado: {
+            id: empleado.id,
+            nombre_completo: empleado.nombre_completo,
+            puesto: empleado.puesto ?? null,
+            foto_perfil_url: empleado.foto_perfil_url ?? null,
+            tenant_id: empleado.tenant_id,
+            sucursal_id: empleado.sucursal_id,
+            sucursal_nombre: empleado.sucursal?.nombre ?? null,
+          },
+          entrada: null,
+          inicio_almuerzo: null,
+          fin_almuerzo: null,
+          salida: null,
+          minutos_almuerzo: null,
+          minutos_trabajados: null,
+          horario: r.horario
+            ? {
+                nombre: r.horario.nombre,
+                hora_entrada: r.horario.hora_entrada.slice(0, 5),
+                hora_salida: r.horario.hora_salida.slice(0, 5),
+              }
+            : null,
+          minutos_retardo: null,
+          metodo: null,
+          eventos: [],
+          corregido: false,
+          tipo_dia: r.tipo,
+          motivo_dia: r.motivo,
+          es_inhabil: !!r.inhabil,
+          pagado_sin_trabajar: r.pagadoSinTrabajar,
+          excepcion: r.excepcion
+            ? {
+                id: r.excepcion.id,
+                tipo: r.excepcion.tipo,
+                con_goce: r.excepcion.con_goce,
+                repone_fecha: r.excepcion.repone_fecha,
+                motivo: r.excepcion.motivo,
+              }
+            : null,
+          estado: 'SIN_REGISTRO',
+          incidencias: [],
+        };
+        dias.set(clave, dia);
+      }
+      return dia;
+    };
+
+    for (const a of asistencias) {
+      const dia = obtenerDia(a.empleado, a.fecha);
+      // Las marcas vienen ordenadas por hora: la primera entrada y la última salida mandan.
+      switch (a.tipo_evento) {
+        case TipoEvento.ENTRADA:
+          dia.entrada ??= a.hora;
+          break;
+        case TipoEvento.INICIO_ALMUERZO:
+          dia.inicio_almuerzo ??= a.hora;
+          break;
+        case TipoEvento.FIN_ALMUERZO:
+          dia.fin_almuerzo = a.hora;
+          break;
+        case TipoEvento.SALIDA:
+          dia.salida = a.hora;
+          break;
+      }
+      dia.eventos.push({
+        id: a.id,
+        tipo_evento: a.tipo_evento,
+        hora: a.hora,
+        metodo_validacion: a.metodo_validacion,
+        motivo_correccion: a.motivo_correccion ?? null,
+      });
+      if (a.metodo_validacion === MetodoValidacion.MANUAL || a.motivo_correccion) {
+        dia.corregido = true;
+      }
+      const metodo = a.metodo_validacion ?? MetodoValidacion.FACIAL;
+      dia.metodo = dia.metodo && dia.metodo !== metodo ? 'MIXTO' : metodo;
+    }
+
+    for (const i of incidencias) {
+      obtenerDia(i.empleado, i.fecha).incidencias.push(i);
+    }
+
+    // Días que el calendario espera o paga aunque no haya registros (desde el alta
+    // del empleado y hasta hoy; hoy solo cuenta una vez pasada su hora de salida)
+    for (const empleado of activos) {
+      const alta = empleado.created_at ? fechaHoraLocal(new Date(empleado.created_at)).fecha : desde;
+      for (const fecha of rangoDeFechas(desde, hasta)) {
+        if (fecha < alta || fecha > hoy) continue;
+        const r = resolver(empleado, fecha);
+        if (fecha === hoy && r.horario && ahora.hora < r.horario.hora_salida) continue;
+        if (r.laboral || r.pagadoSinTrabajar || r.tipo === 'DESCANSO_OTORGADO') {
+          obtenerDia(empleado, fecha);
+        }
+      }
+    }
+
+    for (const dia of dias.values()) {
+      const r = resueltos.get(`${dia.empleado.id}|${dia.fecha}`)!;
+      if (dia.inicio_almuerzo && dia.fin_almuerzo) {
+        const almuerzo = aMinutos(dia.fin_almuerzo) - aMinutos(dia.inicio_almuerzo);
+        dia.minutos_almuerzo = almuerzo >= 0 ? Math.round(almuerzo) : null;
+      }
+      if (dia.entrada && dia.salida) {
+        const jornada = aMinutos(dia.salida) - aMinutos(dia.entrada);
+        dia.minutos_trabajados =
+          jornada >= 0 ? Math.max(0, Math.round(jornada - (dia.minutos_almuerzo ?? 0))) : null;
+      }
+      dia.estado = this.estadoDelDia(dia, hoy, r);
+
+      // Retardo contra el horario de ESE día (turno especial incluido), solo si era laboral
+      if (r.laboral && r.horario && dia.entrada) {
+        const tarde = Math.round(aMinutos(dia.entrada) - horaAMinutos(r.horario.hora_entrada));
+        dia.minutos_retardo = tarde > r.horario.tolerancia_min ? tarde : 0;
+      }
+    }
+
+    // Faltas repuestas: la reposición (dentro del rango) se trabajó completa
+    for (const x of calendario.excepciones) {
+      if (x.tipo !== TipoExcepcion.REPOSICION || !x.repone_fecha) continue;
+      const reposicion = dias.get(`${x.empleado_id}|${x.fecha}`);
+      const falta = dias.get(`${x.empleado_id}|${x.repone_fecha}`);
+      if (reposicion?.entrada && reposicion.salida && falta?.estado === 'FALTA') {
+        falta.estado = 'FALTA_REPUESTA';
+      }
+    }
+
+    const filas = [...dias.values()].sort(
+      (x, y) =>
+        y.fecha.localeCompare(x.fecha) ||
+        x.empleado.nombre_completo.localeCompare(y.empleado.nombre_completo),
+    );
+
+    const conEntrada = filas.filter((f) => f.entrada);
+    const contar = (estado: EstadoDia) => filas.filter((f) => f.estado === estado).length;
+    return {
+      desde,
+      hasta,
+      totales: {
+        dias_con_asistencia: conEntrada.length,
+        dias_completos: contar('COMPLETO'),
+        dias_sin_salida: contar('SIN_SALIDA'),
+        dias_incompletos: contar('INCOMPLETO'),
+        minutos_trabajados: filas.reduce((s, f) => s + (f.minutos_trabajados ?? 0), 0),
+        incidencias: incidencias.length,
+        retardos: filas.filter((f) => (f.minutos_retardo ?? 0) > 0).length,
+        faltas: contar('FALTA'),
+        faltas_repuestas: contar('FALTA_REPUESTA'),
+        dias_vacaciones: contar('VACACIONES'),
+        dias_permiso: contar('PERMISO'),
+        dias_descanso: contar('DESCANSO'),
+        dias_inhabiles: contar('INHABIL'),
+        empleados: new Set(conEntrada.map((f) => f.empleado.id)).size,
+      },
+      dias: filas,
+    };
+  }
+
+  private estadoDelDia(dia: DiaAsistencia, hoy: string, r: DiaResuelto): EstadoDia {
+    const almuerzoAbierto = !!dia.inicio_almuerzo !== !!dia.fin_almuerzo;
+    if (!dia.entrada && !dia.salida && !dia.inicio_almuerzo && !dia.fin_almuerzo) {
+      const tipos = (dia.incidencias as Incidencia[]).map((i) => i.tipo);
+      if (tipos.includes(TipoIncidencia.VACACIONES)) return 'VACACIONES';
+      if (tipos.includes(TipoIncidencia.PERMISO)) return 'PERMISO';
+      if (tipos.includes(TipoIncidencia.FALTA)) return 'FALTA';
+      if (r.tipo === 'DESCANSO_OTORGADO') return 'DESCANSO';
+      if (r.tipo === 'INHABIL') return 'INHABIL';
+      if (r.laboral) return 'FALTA';
+      return 'SIN_REGISTRO';
+    }
+    if (!dia.entrada) return 'INCOMPLETO';
+    if (!dia.salida) return dia.fecha === hoy ? 'EN_CURSO' : 'SIN_SALIDA';
+    return almuerzoAbierto ? 'INCOMPLETO' : 'COMPLETO';
+  }
 
   async registrarChecadaAutomatica(checkDto: CheckAsistenciaDto) {
     const { empleado_id, score_confianza_ia } = checkDto;
@@ -36,7 +452,7 @@ export class AsistenciasService {
 
     // 2. Calculamos Fecha y Hora actual del servidor local
     const ahora = new Date();
-    const fechaHoy = ahora.toISOString().split('T')[0];
+    const { fecha: fechaHoy } = fechaHoraLocal(ahora);
     const horaActual = ahora.toTimeString().split(' ')[0];
 
     // 3. Consultamos cuántas asistencias lleva este empleado el día de hoy

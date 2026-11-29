@@ -55,6 +55,18 @@ export class Asistencia {
   @Column({ type: 'decimal', precision: 5, scale: 2, nullable: true })
   score_confianza_ia!: number;
 
+  /** Kiosco que registró la checada (null = captura manual o anterior a los kioscos). */
+  @Column({ type: 'varchar', length: 36, nullable: true })
+  kiosco_id!: string | null;
+
+  /** Quién capturó o corrigió la checada manualmente (null = kiosco). */
+  @Column({ type: 'varchar', length: 36, nullable: true })
+  registrado_por!: string | null;
+
+  /** Motivo de la última corrección manual; el historial completo está en asistencias_correcciones. */
+  @Column({ type: 'text', nullable: true })
+  motivo_correccion!: string | null;
+
   @CreateDateColumn({ type: 'timestamp' })
   created_at!: Date;
 
