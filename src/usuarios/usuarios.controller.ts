@@ -1,3 +1,4 @@
+import { Throttle } from '@nestjs/throttler';
 import {
   Controller,
   Get,
@@ -71,6 +72,7 @@ export class UsuariosController {
   }
 
   @Public()
+  @Throttle({ default: { limit: 10, ttl: 60_000 } }) // máx. 10 intentos/min por IP
   @Post('login')
   loginAdmin(@Body() body: { user: string; password_hash: string }) {
     return this.usuariosService.verificarAcceso(body?.user, body?.password_hash);

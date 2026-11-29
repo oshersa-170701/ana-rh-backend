@@ -2,6 +2,7 @@ import { Global, Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { APP_GUARD } from '@nestjs/core';
 import { JwtModule } from '@nestjs/jwt';
+import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { AuthGuard } from './auth.guard';
 
 @Global()
@@ -24,8 +25,14 @@ import { AuthGuard } from './auth.guard';
         };
       },
     }),
+    // Límite general por IP; los logins y el kiosco tienen límites propios (@Throttle)
+    ThrottlerModule.forRoot([{ name: 'default', ttl: 60_000, limit: 300 }]),
   ],
-  providers: [{ provide: APP_GUARD, useClass: AuthGuard }],
+  providers: [
+    // El orden importa: primero el límite de peticiones, luego la autenticación
+    { provide: APP_GUARD, useClass: ThrottlerGuard },
+    { provide: APP_GUARD, useClass: AuthGuard },
+  ],
   exports: [JwtModule],
 })
 export class AuthModule {}

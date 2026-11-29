@@ -1,3 +1,4 @@
+import { Throttle } from '@nestjs/throttler';
 import {
   Controller,
   Get,
@@ -115,14 +116,19 @@ export class EmpleadosController {
    * junto con su estado del día (horario, registros y botones habilitados).
    */
   @Public()
+  @Throttle({ default: { limit: 120, ttl: 60_000 } }) // el kiosco consulta seguido
   @Post('reconocer')
   async reconocer(@Body() body: { descriptor: number[] }) {
     const empleado = await this.empleadosService.reconocerRostro(body?.descriptor);
+    // 200 con reconocido:false en vez de 404: el kiosco consulta seguido y un
+    // rostro desconocido es un resultado normal, no un error.
+    if (!empleado) return { reconocido: false };
     const estado = await this.asistenciasService.estadoKiosco(empleado.id);
-    return { ...empleado, ...estado };
+    return { reconocido: true, ...empleado, ...estado };
   }
 
   @Public()
+  @Throttle({ default: { limit: 10, ttl: 60_000 } }) // máx. 10 intentos/min por IP
   @Post('login')
   login(@Body() body: { user: string; password_hash: string }) {
     return this.empleadosService.loginEmpleado(body?.user, body?.password_hash);

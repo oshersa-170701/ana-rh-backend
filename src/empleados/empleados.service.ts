@@ -207,7 +207,7 @@ export class EmpleadosService {
       }
     }
 
-    if (!mejorCoincidencia) throw new NotFoundException('No reconocido');
+    if (!mejorCoincidencia) return null;
 
     return {
       id: mejorCoincidencia.id,

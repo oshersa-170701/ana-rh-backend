@@ -1,3 +1,4 @@
+import { Throttle } from '@nestjs/throttler';
 import {
   Controller,
   Get,
@@ -31,6 +32,7 @@ export class AsistenciasController {
 
   /** Kiosco de checado facial: público, fecha/hora las fija el servidor. */
   @Public()
+  @Throttle({ default: { limit: 60, ttl: 60_000 } })
   @Post('kiosco')
   registrarKiosco(@Body() dto: KioscoAsistenciaDto) {
     return this.asistenciasService.registrarDesdeKiosco(dto);
