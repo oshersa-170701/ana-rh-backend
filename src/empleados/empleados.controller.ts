@@ -15,7 +15,7 @@ import {
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { Type } from 'class-transformer';
-import { ArrayMinSize, IsArray, IsUUID, ValidateNested, IsBoolean, IsIn, IsNotEmpty, IsOptional, IsString, Matches, MaxLength, MinLength } from 'class-validator';
+import { ArrayMinSize, IsArray, IsInt, Max, Min, IsUUID, ValidateNested, IsBoolean, IsIn, IsNotEmpty, IsOptional, IsString, Matches, MaxLength, MinLength } from 'class-validator';
 import { EmpleadosService } from './empleados.service';
 import { AsistenciasService } from '../asistencias/asistencias.service';
 import { KioscoActual, KioscoGuard } from '../kioscos/kiosco.guard';
@@ -24,6 +24,7 @@ import { Contexto, CurrentUser, Public, Roles } from '../auth/auth.decorators';
 import type { JwtPayload } from '../auth/auth.types';
 import { assertSucursal, filtroAlcance } from '../auth/tenant';
 import { AlcanceService } from '../auth/alcance.service';
+import { PlanesService } from '../auth/planes.service';
 
 /** Campos que un cliente puede enviar al crear/editar un empleado. */
 const CAMPOS_EDITABLES = [
@@ -88,6 +89,25 @@ class AccesoSupervisorDto {
   @IsIn(['SUPERVISOR', 'ADMINISTRADOR'], { message: 'El tipo debe ser SUPERVISOR o ADMINISTRADOR' })
   tipo?: 'SUPERVISOR' | 'ADMINISTRADOR';
 
+  /** Supervisor: administradores a cargo (solo superadmin los elige). */
+  @IsOptional()
+  @IsArray()
+  @IsUUID('all', { each: true, message: 'Administrador inválido' })
+  jefes?: string[];
+
+  /** Administrador: plan (solo superadmin). */
+  @IsOptional()
+  @IsIn(['BASICO', 'INTEGRAL'], { message: 'El plan debe ser BASICO o INTEGRAL' })
+  plan?: 'BASICO' | 'INTEGRAL';
+
+  /** Administrador: tope de colaboradores activos por sucursal (solo superadmin). */
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(10000)
+  limite_empleados?: number;
+
   @IsString()
   @IsNotEmpty({ message: 'El usuario es obligatorio' })
   @MaxLength(100)
@@ -116,6 +136,7 @@ export class EmpleadosController {
     private readonly empleadosService: EmpleadosService,
     private readonly asistenciasService: AsistenciasService,
     private readonly alcanceService: AlcanceService,
+    private readonly planes: PlanesService,
   ) {}
 
   @Post()
@@ -135,6 +156,10 @@ export class EmpleadosController {
       });
       datos.tenant_id = destino.tenant_id;
       datos.sucursal_id = destino.sucursal_id;
+    }
+    // Tope de colaboradores activos de la sucursal según el plan
+    if (datos.estatus === undefined || String(datos.estatus) === 'true' || String(datos.estatus) === '1') {
+      await this.planes.validarCupo(valor(datos.tenant_id), valor(datos.sucursal_id));
     }
     const creado: any = await this.empleadosService.create(datos, foto);
     // Alta con usuario (formulario del superadmin): supervisor de su sucursal por defecto
@@ -156,10 +181,7 @@ export class EmpleadosController {
   @Get('supervisores')
   supervisores(@CurrentUser() user: JwtPayload, @Query('tipo') tipo?: string) {
     const filtroTipo = tipo === 'SUPERVISOR' || tipo === 'ADMINISTRADOR' ? tipo : undefined;
-    return this.empleadosService.listarSupervisores(
-      user.rol === 'superadmin' ? undefined : user.tenants ?? [],
-      filtroTipo,
-    );
+    return this.empleadosService.listarAccesos(user, filtroTipo);
   }
 
   @Get(':id')
@@ -199,6 +221,13 @@ export class EmpleadosController {
         datos.sucursal_id = destino.sucursal_id;
       }
     }
+    // Mover a otra sucursal o reactivar: respeta el tope del plan
+    const sucursalDestino = valor(datos.sucursal_id) ?? actual.sucursal_id;
+    const tenantDestino = valor(datos.tenant_id) ?? actual.tenant_id;
+    const reactiva = datos.estatus !== undefined && ['true', '1'].includes(String(datos.estatus)) && !actual.estatus;
+    if (reactiva || (actual.estatus && sucursalDestino !== actual.sucursal_id)) {
+      await this.planes.validarCupo(tenantDestino, sucursalDestino, id);
+    }
     if (foto) datos.nuevaFotoArchivo = foto;
     return this.empleadosService.update(id, datos);
   }
@@ -212,6 +241,7 @@ export class EmpleadosController {
   ) {
     const actual = await this.empleadosService.findOne(id);
     assertSucursal(user, actual.tenant_id, actual.sucursal_id);
+    if (dto.activo && !actual.estatus) await this.planes.validarCupo(actual.tenant_id, actual.sucursal_id, id);
     return this.empleadosService.cambiarEstatus(id, dto.activo);
   }
 

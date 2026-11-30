@@ -18,6 +18,8 @@ import * as bcrypt from 'bcrypt';
 import { AlcanceSupervisorItem, JwtPayload, ROL_POR_TIPO, TipoAcceso } from '../auth/auth.types';
 import { assertTenant } from '../auth/tenant';
 import { SupervisorAlcance } from './entities/supervisor-alcance.entity';
+import { SupervisorJefe } from './entities/supervisor-jefe.entity';
+import { LIMITE_EMPLEADOS_DEFECTO } from '../auth/planes.service';
 
 /** Alcance con nombres, para mostrarlo en pantalla. */
 export interface AlcanceConNombres extends AlcanceSupervisorItem {
@@ -253,10 +255,55 @@ export class EmpleadosService {
    * supervisan, alguna de las empresas indicadas (undefined = todas).
    * Incluye su tipo y sus alcances; tipo filtra por SUPERVISOR o ADMINISTRADOR.
    */
-  async listarSupervisores(tenantIds?: string[], tipo?: TipoAcceso) {
+  /** Administradores a cargo (vigentes) de varios supervisores. */
+  async jefesDe(supervisorIds: string[]): Promise<Map<string, { id: string; nombre: string }[]>> {
+    const mapa = new Map<string, { id: string; nombre: string }[]>();
+    if (!supervisorIds.length) return mapa;
+    const filas: { supervisor_id: string; id: string; nombre: string }[] = await this.empleadoRepository.manager.query(
+      `SELECT j.supervisor_id, a.id, a.nombre_completo AS nombre
+         FROM supervisor_jefes j JOIN empleados a ON a.id = j.admin_id
+        WHERE j.inactivado_at IS NULL AND j.supervisor_id IN (?)
+        ORDER BY a.nombre_completo`,
+      [supervisorIds],
+    );
+    for (const f of filas) mapa.set(f.supervisor_id, [...(mapa.get(f.supervisor_id) ?? []), { id: f.id, nombre: f.nombre }]);
+    return mapa;
+  }
+
+  /** Empresas (vigentes) de un conjunto de administradores. */
+  private async empresasDeAdmins(adminIds: string[]): Promise<Set<string>> {
+    if (!adminIds.length) return new Set();
+    const filas: { tenant_id: string }[] = await this.empleadoRepository.manager.query(
+      'SELECT DISTINCT tenant_id FROM supervisor_alcances WHERE inactivado_at IS NULL AND empleado_id IN (?)',
+      [adminIds],
+    );
+    return new Set(filas.map((f) => f.tenant_id));
+  }
+
+  /**
+   * Empleados con acceso. Superadmin: todos. Administrador: él mismo y los
+   * supervisores a su cargo. Incluye tipo, alcances, plan (administradores)
+   * y administradores a cargo (supervisores).
+   */
+  async listarAccesos(actor: JwtPayload, tipo?: TipoAcceso) {
+    let filtroIds: string[] | undefined;
+    if (actor.rol !== 'superadmin') {
+      const propios: { supervisor_id: string }[] = await this.empleadoRepository.manager.query(
+        'SELECT supervisor_id FROM supervisor_jefes WHERE inactivado_at IS NULL AND admin_id = ?',
+        [actor.sub],
+      );
+      filtroIds = [actor.sub, ...propios.map((p) => p.supervisor_id)];
+    }
+    const lista = await this.listarSupervisores(undefined, tipo, filtroIds);
+    const jefes = await this.jefesDe(lista.map((e) => e.id));
+    return lista.map((e) => ({ ...e, jefes: jefes.get(e.id) ?? [] }));
+  }
+
+  async listarSupervisores(tenantIds?: string[], tipo?: TipoAcceso, ids?: string[]) {
     if (tenantIds && !tenantIds.length) return [];
+    if (ids && !ids.length) return [];
     const todos = await this.empleadoRepository.find({
-      where: { user: Not(IsNull()), ...(tipo && { tipo_acceso: tipo }) },
+      where: { user: Not(IsNull()), ...(tipo && { tipo_acceso: tipo }), ...(ids && { id: In(ids) }) },
       relations: { empresa: true, sucursal: true },
       select: {
         id: true,
@@ -265,6 +312,8 @@ export class EmpleadosService {
         curp: true,
         foto_perfil_url: true,
         tipo_acceso: true,
+        plan: true,
+        limite_empleados: true,
         user: true,
         estatus: true,
         acceso_activo: true,
@@ -294,15 +343,26 @@ export class EmpleadosService {
    */
   async asignarAcceso(
     id: string,
-    datos: { user: string; password?: string; tipo: TipoAcceso; alcances: AlcanceSupervisorItem[] },
+    datos: {
+      user: string;
+      password?: string;
+      tipo: TipoAcceso;
+      alcances: AlcanceSupervisorItem[];
+      /** Supervisor: administradores a cargo (el superadmin los elige). */
+      jefes?: string[];
+      /** Administrador: plan y tope de empleados por sucursal (solo superadmin). */
+      plan?: 'BASICO' | 'INTEGRAL';
+      limite_empleados?: number;
+    },
     actor: JwtPayload,
   ) {
     const empleado = await this.empleadoRepository.findOne({
       where: { id },
-      select: { id: true, user: true, password_hash: true, estatus: true, tipo_acceso: true },
+      select: { id: true, user: true, password_hash: true, estatus: true, tipo_acceso: true, plan: true, limite_empleados: true },
     });
     if (!empleado) throw new NotFoundException('El colaborador no existe');
     if (!empleado.estatus) throw new BadRequestException('El colaborador está inactivo');
+    if (actor.sub === id) throw new ForbiddenException('No puedes modificar tu propio acceso');
     // Solo el superadmin da o toca accesos de administrador
     if (actor.rol !== 'superadmin' && (datos.tipo === 'ADMINISTRADOR' || empleado.tipo_acceso === 'ADMINISTRADOR')) {
       throw new ForbiddenException('Solo el superadmin administra a los administradores');
@@ -317,6 +377,34 @@ export class EmpleadosService {
     // El administrador siempre tiene empresas completas
     if (datos.tipo === 'ADMINISTRADOR') {
       datos.alcances = datos.alcances.map((a) => ({ tenant_id: a.tenant_id, sucursal_id: null }));
+    }
+
+    // Supervisor: siempre bajo el mando de uno o más administradores
+    let jefesFinales: string[] = [];
+    if (datos.tipo === 'SUPERVISOR') {
+      const actuales = ((await this.jefesDe([id])).get(id) ?? []).map((j) => j.id);
+      if (actor.rol === 'superadmin') {
+        jefesFinales = [...new Set(datos.jefes ?? actuales)];
+        if (!jefesFinales.length) throw new BadRequestException('Elige al menos un administrador a cargo del supervisor');
+        const admins: { id: string }[] = await this.empleadoRepository.manager.query(
+          "SELECT id FROM empleados WHERE id IN (?) AND tipo_acceso = 'ADMINISTRADOR'",
+          [jefesFinales],
+        );
+        if (admins.length !== jefesFinales.length) throw new BadRequestException('Algún administrador elegido no es válido');
+      } else {
+        // El administrador solo maneja a sus supervisores (o da acceso a alguien sin jefe)
+        if (actuales.length && !actuales.includes(actor.sub)) {
+          throw new ForbiddenException('Este supervisor está a cargo de otro administrador');
+        }
+        jefesFinales = [...new Set([...actuales, actor.sub])];
+      }
+      // Sus empresas solo pueden ser de sus administradores
+      const permitidas = await this.empresasDeAdmins(jefesFinales);
+      const fuera = datos.alcances.find((a) => !permitidas.has(a.tenant_id));
+      if (fuera) throw new BadRequestException('Alguna empresa no pertenece a los administradores a cargo del supervisor');
+    }
+    if (actor.rol !== 'superadmin' && (datos.plan || datos.limite_empleados)) {
+      throw new ForbiddenException('Solo el superadmin asigna planes');
     }
 
     const user = datos.user.trim();
@@ -372,11 +460,25 @@ export class EmpleadosService {
       for (const a of nuevos.values()) {
         await repo.insert({ id: crypto.randomUUID(), empleado_id: id, ...a, creado_por: actor.sub });
       }
+      // Administradores a cargo (solo supervisores): los quitados se inactivan
+      const jefesRepo = manager.getRepository(SupervisorJefe);
+      const ligas = await jefesRepo.find({ where: { supervisor_id: id } });
+      for (const l of ligas) if (!jefesFinales.includes(l.admin_id)) await jefesRepo.softDelete(l.id);
+      for (const adminId of jefesFinales) {
+        if (!ligas.some((l) => l.admin_id === adminId)) {
+          await jefesRepo.insert({ id: crypto.randomUUID(), supervisor_id: id, admin_id: adminId, creado_por: actor.sub });
+        }
+      }
+
       const conEmpresaCompleta = await repo.count({ where: { empleado_id: id, sucursal_id: IsNull() } });
+      const esAdmin = datos.tipo === 'ADMINISTRADOR';
       await manager.getRepository(Empleado).update(id, {
         user,
         tipo_acceso: datos.tipo,
         acceso_activo: true,
+        // Plan: solo administradores (por defecto el actual o integral)
+        plan: esAdmin ? datos.plan ?? empleado.plan ?? 'INTEGRAL' : null,
+        limite_empleados: esAdmin ? datos.limite_empleados ?? empleado.limite_empleados ?? LIMITE_EMPLEADOS_DEFECTO : null,
         // Columna anterior, solo informativa
         alcance_supervisor: conEmpresaCompleta ? 'EMPRESA' : 'SUCURSAL',
         ...(datos.password && { password_hash: await bcrypt.hash(datos.password, 10) }),
@@ -424,6 +526,10 @@ export class EmpleadosService {
     if (!empleado?.user) throw new BadRequestException('El colaborador no tiene acceso al panel');
     if (actor.rol !== 'superadmin' && empleado.tipo_acceso === 'ADMINISTRADOR') {
       throw new ForbiddenException('Solo el superadmin administra a los administradores');
+    }
+    if (actor.rol === 'admin_empresa') {
+      const jefes = ((await this.jefesDe([id])).get(id) ?? []).map((j) => j.id);
+      if (!jefes.includes(actor.sub)) throw new ForbiddenException('Este supervisor está a cargo de otro administrador');
     }
     await this.empleadoRepository.update(id, { acceso_activo: activo });
     return { id, acceso_activo: activo };

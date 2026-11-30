@@ -60,6 +60,14 @@ export class Empleado {
   @Column({ type: 'enum', enum: ['SUPERVISOR', 'ADMINISTRADOR'], nullable: true })
   tipo_acceso!: 'SUPERVISOR' | 'ADMINISTRADOR' | null;
 
+  /** Administrador: plan que le asigna el superadmin (BASICO | INTEGRAL). */
+  @Column({ type: 'varchar', length: 12, nullable: true })
+  plan!: 'BASICO' | 'INTEGRAL' | null;
+
+  /** Administrador: tope de colaboradores activos por sucursal de sus empresas. */
+  @Column({ type: 'int', nullable: true })
+  limite_empleados!: number | null;
+
   /** Columna anterior (informativa): SUCURSAL o EMPRESA. */
   @Column({ type: 'varchar', length: 10, default: 'SUCURSAL' })
   alcance_supervisor!: 'SUCURSAL' | 'EMPRESA';

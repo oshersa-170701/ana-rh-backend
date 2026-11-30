@@ -18,16 +18,21 @@ import { CurrentUser, Roles } from '../auth/auth.decorators';
 import type { JwtPayload } from '../auth/auth.types';
 import { assertTenant } from '../auth/tenant';
 import { csvPrenomina } from '../asistencias/exportaciones.service';
+import { PlanesService } from '../auth/planes.service';
 import type { Response } from 'express';
 
 @Roles('superadmin', 'admin_empresa', 'admin_sucursal')
 @Controller('nominas')
 export class NominasController {
-  constructor(private readonly nominasService: NominasService) {}
+  constructor(
+    private readonly nominasService: NominasService,
+    private readonly planes: PlanesService,
+  ) {}
 
   @Post()
-  create(@Body() createNominaDto: CreateNominaDto, @CurrentUser() user: JwtPayload) {
+  async create(@Body() createNominaDto: CreateNominaDto, @CurrentUser() user: JwtPayload) {
     assertTenant(user, createNominaDto.tenant_id);
+    await this.planes.exigirFuncion(createNominaDto.tenant_id, 'nomina');
     return this.nominasService.create(createNominaDto);
   }
 
@@ -92,6 +97,7 @@ export class NominasController {
   async recalcular(@Param('id') id: string, @CurrentUser() user: JwtPayload) {
     const nomina = await this.nominasService.findOne(id);
     assertTenant(user, nomina.tenant_id);
+    await this.planes.exigirFuncion(nomina.tenant_id, 'nomina');
     return this.nominasService.recalcular(id);
   }
 

@@ -25,6 +25,7 @@ import { UpdateAsistenciaDto } from './dto/update-asistencia.dto';
 import { CheckAsistenciaDto } from './dto/check-asistencia.dto';
 import { KioscoAsistenciaDto, SincronizarKioscoDto } from './dto/kiosco-asistencia.dto';
 import { DecisionHorasExtraDto } from './dto/horas-extra.dto';
+import { PlanesService } from '../auth/planes.service';
 import { Contexto, CurrentUser, Public, Roles } from '../auth/auth.decorators';
 import type { JwtPayload } from '../auth/auth.types';
 import { assertSucursal, filtroAlcance } from '../auth/tenant';
@@ -36,6 +37,7 @@ export class AsistenciasController {
     private readonly asistenciasService: AsistenciasService,
     private readonly correccionesService: CorreccionesService,
     private readonly exportaciones: ExportacionesService,
+    private readonly planes: PlanesService,
   ) {}
 
   /** Filtros del usuario acotados a su alcance (igual que el resumen). */
@@ -60,6 +62,7 @@ export class AsistenciasController {
   async decidirHorasExtra(@Body() dto: DecisionHorasExtraDto, @CurrentUser() user: JwtPayload) {
     const empleado = await this.asistenciasService.obtenerEmpleado(dto.empleado_id);
     assertSucursal(user, empleado.tenant_id, empleado.sucursal_id);
+    await this.planes.exigirFuncion(empleado.tenant_id, 'horasExtra');
     return this.asistenciasService.decidirHorasExtra(dto, empleado, user);
   }
 

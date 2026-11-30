@@ -87,6 +87,26 @@ export class AuthGuard implements CanActivate {
             AND (a.sucursal_id IS NULL OR s.activo = 1)`,
         [payload.sub],
       );
+      if (payload.rol === 'admin_sucursal') {
+        // El supervisor solo conserva empresas de sus administradores activos
+        // (sin administrador asignado: lo maneja directo el superadmin)
+        const jefes: { tenant_id: string }[] = await this.dataSource.query(
+          `SELECT DISTINCT aa.tenant_id
+             FROM supervisor_jefes j
+             JOIN empleados ad ON ad.id = j.admin_id AND ad.estatus = 1 AND ad.acceso_activo = 1
+             JOIN supervisor_alcances aa ON aa.empleado_id = ad.id AND aa.inactivado_at IS NULL
+            WHERE j.supervisor_id = ? AND j.inactivado_at IS NULL`,
+          [payload.sub],
+        );
+        const [{ ligas }] = await this.dataSource.query(
+          'SELECT COUNT(*) AS ligas FROM supervisor_jefes WHERE supervisor_id = ? AND inactivado_at IS NULL',
+          [payload.sub],
+        );
+        if (Number(ligas) > 0) {
+          const empresas = new Set(jefes.map((j) => j.tenant_id));
+          alcances.splice(0, alcances.length, ...alcances.filter((a) => empresas.has(a.tenant_id)));
+        }
+      }
       if (payload.rol === 'admin_empresa') {
         // El administrador siempre ve empresas completas
         return {

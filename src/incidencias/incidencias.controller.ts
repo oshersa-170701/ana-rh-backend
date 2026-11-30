@@ -13,11 +13,15 @@ import { UpdateIncidenciaDto } from './dto/update-incidencia.dto';
 import { CurrentUser, Roles } from '../auth/auth.decorators';
 import type { JwtPayload } from '../auth/auth.types';
 import { assertSucursal } from '../auth/tenant';
+import { PlanesService } from '../auth/planes.service';
 
 @Roles('superadmin')
 @Controller('incidencias')
 export class IncidenciasController {
-  constructor(private readonly incidenciasService: IncidenciasService) {}
+  constructor(
+    private readonly incidenciasService: IncidenciasService,
+    private readonly planes: PlanesService,
+  ) {}
 
   /** El supervisor o el administrador registran incidencias y quedan como aprobadores. */
   @Roles('admin_empresa', 'admin_sucursal')
@@ -30,6 +34,7 @@ export class IncidenciasController {
       createIncidenciaDto.empleado_id,
     );
     assertSucursal(user, empleado.tenant_id, empleado.sucursal_id);
+    await this.planes.exigirFuncion(empleado.tenant_id, 'incidencias');
 
     return this.incidenciasService.create({
       ...createIncidenciaDto,
