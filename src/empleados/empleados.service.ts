@@ -307,6 +307,13 @@ export class EmpleadosService {
     if (actor.rol !== 'superadmin' && (datos.tipo === 'ADMINISTRADOR' || empleado.tipo_acceso === 'ADMINISTRADOR')) {
       throw new ForbiddenException('Solo el superadmin administra a los administradores');
     }
+    // Usuario y contraseña: el administrador solo pone los iniciales al dar un
+    // acceso nuevo; cambiarlos después es exclusivo del superadmin.
+    if (actor.rol !== 'superadmin' && empleado.user) {
+      if (datos.user.trim() !== empleado.user || datos.password) {
+        throw new ForbiddenException('Solo el superadmin puede cambiar usuario y contraseña');
+      }
+    }
     // El administrador siempre tiene empresas completas
     if (datos.tipo === 'ADMINISTRADOR') {
       datos.alcances = datos.alcances.map((a) => ({ tenant_id: a.tenant_id, sucursal_id: null }));
