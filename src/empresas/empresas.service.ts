@@ -25,7 +25,7 @@ export class EmpresasService {
   }
 
   async findAll() {
-    return await this.empresaRepository.find();
+    return await this.empresaRepository.find({ order: { nombre: 'ASC' } });
   }
 
   async findOne(id: string) {

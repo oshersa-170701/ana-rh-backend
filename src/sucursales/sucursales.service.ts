@@ -21,11 +21,10 @@ export class SucursalesService {
     return await this.sucursalRepository.save(nuevaSucursal);
   }
 async findAll() {
-    // ✨ Cambiado de ['empresa'] a un objeto con tipado seguro
+    // Ordenadas por empresa y nombre (hay muchas "Centro"/"Norte")
     return await this.sucursalRepository.find({
-      relations: {
-        empresa: true
-      }
+      relations: { empresa: true },
+      order: { empresa: { nombre: 'ASC' }, nombre: 'ASC' },
     });
   }
 
@@ -78,7 +77,8 @@ async findAll() {
       },
       relations: {
         empresa: true
-      }
+      },
+      order: { nombre: 'ASC' },
     });
   }
 }

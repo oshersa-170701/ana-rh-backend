@@ -434,6 +434,7 @@ export class EmpleadosService {
     return await this.empleadoRepository.find({
       where: filtro,
       relations: { empresa: true, sucursal: true },
+      order: { nombre_completo: 'ASC' },
     });
   }
 
