@@ -58,26 +58,25 @@ export class AuthGuard implements CanActivate {
   private async resolverSesion(payload: JwtPayload): Promise<JwtPayload> {
     const invalida = () => new UnauthorizedException('Tu acceso cambió, vuelve a iniciar sesión');
 
-    if (payload.rol === 'superadmin' || payload.rol === 'admin_empresa') {
+    if (payload.rol === 'superadmin') {
       const [u] = await this.dataSource.query(
         'SELECT rol, activo FROM usuarios WHERE id = ? LIMIT 1',
         [payload.sub],
       );
-      if (!u || !Number(u.activo) || u.rol !== payload.rol) throw invalida();
-      if (payload.rol === 'superadmin') return { sub: payload.sub, rol: 'superadmin' };
-      const empresas: { tenant_id: string }[] = await this.dataSource.query(
-        'SELECT tenant_id FROM usuarios_empresas WHERE usuario_id = ?',
-        [payload.sub],
-      );
-      return { sub: payload.sub, rol: 'admin_empresa', tenants: empresas.map((e) => e.tenant_id) };
+      if (!u || !Number(u.activo) || u.rol !== 'superadmin') throw invalida();
+      return { sub: payload.sub, rol: 'superadmin' };
     }
 
-    if (payload.rol === 'admin_sucursal') {
+    // Administrador y supervisor son empleados; su tipo de acceso debe seguir siendo el mismo
+    if (payload.rol === 'admin_empresa' || payload.rol === 'admin_sucursal') {
       const [e] = await this.dataSource.query(
-        'SELECT tenant_id, sucursal_id, estatus, acceso_activo, user FROM empleados WHERE id = ? LIMIT 1',
+        'SELECT tenant_id, sucursal_id, estatus, acceso_activo, user, tipo_acceso FROM empleados WHERE id = ? LIMIT 1',
         [payload.sub],
       );
-      if (!e || !Number(e.estatus) || !Number(e.acceso_activo) || !e.user) throw invalida();
+      const tipoEsperado = payload.rol === 'admin_empresa' ? 'ADMINISTRADOR' : 'SUPERVISOR';
+      if (!e || !Number(e.estatus) || !Number(e.acceso_activo) || !e.user || e.tipo_acceso !== tipoEsperado) {
+        throw invalida();
+      }
       // Empresas/sucursales que supervisa (solo las vigentes y de empresas/sucursales activas)
       const alcances: { tenant_id: string; sucursal_id: string | null }[] = await this.dataSource.query(
         `SELECT a.tenant_id, a.sucursal_id
@@ -88,6 +87,16 @@ export class AuthGuard implements CanActivate {
             AND (a.sucursal_id IS NULL OR s.activo = 1)`,
         [payload.sub],
       );
+      if (payload.rol === 'admin_empresa') {
+        // El administrador siempre ve empresas completas
+        return {
+          sub: payload.sub,
+          rol: 'admin_empresa',
+          tenant_id: e.tenant_id,
+          sucursal_id: e.sucursal_id,
+          tenants: [...new Set(alcances.map((a) => a.tenant_id))],
+        };
+      }
       return {
         sub: payload.sub,
         rol: 'admin_sucursal',

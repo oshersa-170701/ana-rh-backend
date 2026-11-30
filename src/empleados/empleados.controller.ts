@@ -4,6 +4,7 @@ import {
   Get,
   Post,
   Put,
+  Query,
   Body,
   Patch,
   Param,
@@ -82,6 +83,11 @@ class AlcanceDto {
 }
 
 class AccesoSupervisorDto {
+  /** SUPERVISOR (por defecto) o ADMINISTRADOR (solo superadmin). */
+  @IsOptional()
+  @IsIn(['SUPERVISOR', 'ADMINISTRADOR'], { message: 'El tipo debe ser SUPERVISOR o ADMINISTRADOR' })
+  tipo?: 'SUPERVISOR' | 'ADMINISTRADOR';
+
   @IsString()
   @IsNotEmpty({ message: 'El usuario es obligatorio' })
   @MaxLength(100)
@@ -130,7 +136,10 @@ export class EmpleadosController {
       datos.tenant_id = destino.tenant_id;
       datos.sucursal_id = destino.sucursal_id;
     }
-    return this.empleadosService.create(datos, foto);
+    const creado: any = await this.empleadosService.create(datos, foto);
+    // Alta con usuario (formulario del superadmin): supervisor de su sucursal por defecto
+    if (creado?.id && datos.user) await this.empleadosService.accesoInicial(creado.id, user);
+    return creado;
   }
 
   @Get()
@@ -139,12 +148,17 @@ export class EmpleadosController {
     return this.empleadosService.findAll(filtroAlcance(user, ctx));
   }
 
-  /** Supervisores que trabajan en, o supervisan, las empresas del usuario (superadmin: todas). */
+  /**
+   * Empleados con acceso (supervisores y administradores) de las empresas del
+   * usuario (superadmin: todas). ?tipo=SUPERVISOR|ADMINISTRADOR filtra.
+   */
   @Roles('superadmin', 'admin_empresa')
   @Get('supervisores')
-  supervisores(@CurrentUser() user: JwtPayload) {
+  supervisores(@CurrentUser() user: JwtPayload, @Query('tipo') tipo?: string) {
+    const filtroTipo = tipo === 'SUPERVISOR' || tipo === 'ADMINISTRADOR' ? tipo : undefined;
     return this.empleadosService.listarSupervisores(
       user.rol === 'superadmin' ? undefined : user.tenants ?? [],
+      filtroTipo,
     );
   }
 
@@ -221,7 +235,11 @@ export class EmpleadosController {
     assertSucursal(user, actual.tenant_id, actual.sucursal_id);
     return this.empleadosService.asignarAcceso(
       id,
-      { ...dto, alcances: dto.alcances.map((a) => ({ tenant_id: a.tenant_id, sucursal_id: a.sucursal_id ?? null })) },
+      {
+        ...dto,
+        tipo: dto.tipo ?? 'SUPERVISOR',
+        alcances: dto.alcances.map((a) => ({ tenant_id: a.tenant_id, sucursal_id: a.sucursal_id ?? null })),
+      },
       user,
     );
   }
@@ -236,7 +254,7 @@ export class EmpleadosController {
   ) {
     const actual = await this.empleadosService.findOne(id);
     assertSucursal(user, actual.tenant_id, actual.sucursal_id);
-    return this.empleadosService.cambiarAcceso(id, dto.activo);
+    return this.empleadosService.cambiarAcceso(id, dto.activo, user);
   }
 
   /** Compatibilidad: DELETE ya no borra el acceso, lo suspende. */
@@ -245,7 +263,7 @@ export class EmpleadosController {
   async quitarAcceso(@Param('id') id: string, @CurrentUser() user: JwtPayload) {
     const actual = await this.empleadosService.findOne(id);
     assertSucursal(user, actual.tenant_id, actual.sucursal_id);
-    return this.empleadosService.cambiarAcceso(id, false);
+    return this.empleadosService.cambiarAcceso(id, false, user);
   }
 
   /**

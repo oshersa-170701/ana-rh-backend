@@ -35,8 +35,8 @@ export class IncidenciasController {
       ...createIncidenciaDto,
       tenant_id: empleado.tenant_id!,
       // Nunca se confía en el aprobador enviado por el cliente
-      aprobado_por: (user.rol === 'admin_sucursal' ? user.sub : null) as string,
-      aprobado_por_usuario: user.rol === 'admin_empresa' ? user.sub : null,
+      aprobado_por: user.sub, // supervisor o administrador (ambos son empleados)
+      aprobado_por_usuario: null,
     } as any);
   }
 

@@ -1,10 +1,19 @@
 /**
  * - superadmin: dueño de la plataforma (todas las empresas, kioscos, cobro).
- * - admin_empresa: administrador de una o varias empresas (tabla usuarios).
- * - admin_sucursal: supervisor (empleado con acceso) de una o varias empresas
- *   y/o sucursales.
+ * - admin_empresa: empleado con tipo_acceso ADMINISTRADOR (una o varias empresas completas).
+ * - admin_sucursal: empleado con tipo_acceso SUPERVISOR (una o varias empresas
+ *   y/o sucursales).
  */
 export type Rol = 'superadmin' | 'admin_empresa' | 'admin_sucursal';
+
+/** Tipo de acceso guardado en el empleado. */
+export type TipoAcceso = 'SUPERVISOR' | 'ADMINISTRADOR';
+
+/** Rol de sesión que corresponde a cada tipo de acceso. */
+export const ROL_POR_TIPO: Record<TipoAcceso, Rol> = {
+  SUPERVISOR: 'admin_sucursal',
+  ADMINISTRADOR: 'admin_empresa',
+};
 
 /** Un alcance del supervisor: toda una empresa (sucursal_id null) o una sucursal. */
 export interface AlcanceSupervisorItem {

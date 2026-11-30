@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
   UnauthorizedException,
@@ -14,7 +15,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import sharp from 'sharp';
 import * as bcrypt from 'bcrypt';
-import { AlcanceSupervisorItem, JwtPayload } from '../auth/auth.types';
+import { AlcanceSupervisorItem, JwtPayload, ROL_POR_TIPO, TipoAcceso } from '../auth/auth.types';
 import { assertTenant } from '../auth/tenant';
 import { SupervisorAlcance } from './entities/supervisor-alcance.entity';
 
@@ -248,18 +249,22 @@ export class EmpleadosService {
   }
 
   /**
-   * Supervisores (empleados con acceso) que trabajan en, o supervisan, alguna
-   * de las empresas indicadas (undefined = todas). Incluye sus alcances.
+   * Empleados con acceso (supervisores y administradores) que trabajan en, o
+   * supervisan, alguna de las empresas indicadas (undefined = todas).
+   * Incluye su tipo y sus alcances; tipo filtra por SUPERVISOR o ADMINISTRADOR.
    */
-  async listarSupervisores(tenantIds?: string[]) {
+  async listarSupervisores(tenantIds?: string[], tipo?: TipoAcceso) {
     if (tenantIds && !tenantIds.length) return [];
     const todos = await this.empleadoRepository.find({
-      where: { user: Not(IsNull()) },
+      where: { user: Not(IsNull()), ...(tipo && { tipo_acceso: tipo }) },
       relations: { empresa: true, sucursal: true },
       select: {
         id: true,
         nombre_completo: true,
         puesto: true,
+        curp: true,
+        foto_perfil_url: true,
+        tipo_acceso: true,
         user: true,
         estatus: true,
         acceso_activo: true,
@@ -289,15 +294,23 @@ export class EmpleadosService {
    */
   async asignarAcceso(
     id: string,
-    datos: { user: string; password?: string; alcances: AlcanceSupervisorItem[] },
+    datos: { user: string; password?: string; tipo: TipoAcceso; alcances: AlcanceSupervisorItem[] },
     actor: JwtPayload,
   ) {
     const empleado = await this.empleadoRepository.findOne({
       where: { id },
-      select: { id: true, user: true, password_hash: true, estatus: true },
+      select: { id: true, user: true, password_hash: true, estatus: true, tipo_acceso: true },
     });
     if (!empleado) throw new NotFoundException('El colaborador no existe');
     if (!empleado.estatus) throw new BadRequestException('El colaborador está inactivo');
+    // Solo el superadmin da o toca accesos de administrador
+    if (actor.rol !== 'superadmin' && (datos.tipo === 'ADMINISTRADOR' || empleado.tipo_acceso === 'ADMINISTRADOR')) {
+      throw new ForbiddenException('Solo el superadmin administra a los administradores');
+    }
+    // El administrador siempre tiene empresas completas
+    if (datos.tipo === 'ADMINISTRADOR') {
+      datos.alcances = datos.alcances.map((a) => ({ tenant_id: a.tenant_id, sucursal_id: null }));
+    }
 
     const user = datos.user.trim();
     const ocupadoEmpleado = await this.empleadoRepository.findOne({ where: { user }, select: { id: true } });
@@ -355,6 +368,7 @@ export class EmpleadosService {
       const conEmpresaCompleta = await repo.count({ where: { empleado_id: id, sucursal_id: IsNull() } });
       await manager.getRepository(Empleado).update(id, {
         user,
+        tipo_acceso: datos.tipo,
         acceso_activo: true,
         // Columna anterior, solo informativa
         alcance_supervisor: conEmpresaCompleta ? 'EMPRESA' : 'SUCURSAL',
@@ -362,16 +376,48 @@ export class EmpleadosService {
       });
     });
 
-    return { id, user, alcances: (await this.alcancesDe([id])).get(id) ?? [] };
+    return { id, user, tipo_acceso: datos.tipo, alcances: (await this.alcancesDe([id])).get(id) ?? [] };
+  }
+
+  /**
+   * Alta con usuario desde el formulario del superadmin: si no tiene tipo ni
+   * alcances, queda como supervisor de su propia sucursal.
+   */
+  async accesoInicial(id: string, actor: JwtPayload) {
+    const e = await this.empleadoRepository.findOne({
+      where: { id },
+      select: { id: true, user: true, tipo_acceso: true, tenant_id: true, sucursal_id: true },
+    });
+    if (!e?.user || e.tipo_acceso || !e.tenant_id) return;
+    const [ya] = await this.empleadoRepository.manager.query(
+      'SELECT 1 FROM supervisor_alcances WHERE empleado_id = ? AND inactivado_at IS NULL LIMIT 1',
+      [id],
+    );
+    await this.empleadoRepository.update(id, { tipo_acceso: 'SUPERVISOR' });
+    if (!ya) {
+      await this.empleadoRepository.manager.getRepository(SupervisorAlcance).insert({
+        id: crypto.randomUUID(),
+        empleado_id: id,
+        tenant_id: e.tenant_id,
+        sucursal_id: e.sucursal_id,
+        creado_por: actor.sub,
+      });
+    }
   }
 
   /**
    * Suspende o reactiva el acceso de supervisor sin borrar su usuario
    * (el empleado sigue activo y checando).
    */
-  async cambiarAcceso(id: string, activo: boolean) {
-    const empleado = await this.empleadoRepository.findOne({ where: { id }, select: { id: true, user: true } });
-    if (!empleado?.user) throw new BadRequestException('El colaborador no tiene acceso de supervisor');
+  async cambiarAcceso(id: string, activo: boolean, actor: JwtPayload) {
+    const empleado = await this.empleadoRepository.findOne({
+      where: { id },
+      select: { id: true, user: true, tipo_acceso: true },
+    });
+    if (!empleado?.user) throw new BadRequestException('El colaborador no tiene acceso al panel');
+    if (actor.rol !== 'superadmin' && empleado.tipo_acceso === 'ADMINISTRADOR') {
+      throw new ForbiddenException('Solo el superadmin administra a los administradores');
+    }
     await this.empleadoRepository.update(id, { acceso_activo: activo });
     return { id, acceso_activo: activo };
   }
@@ -417,6 +463,7 @@ export class EmpleadosService {
       !!empleado?.password_hash &&
       empleado.estatus &&
       empleado.acceso_activo &&
+      !!empleado.tipo_acceso &&
       typeof passwordPlana === 'string' &&
       (await bcrypt.compare(passwordPlana, empleado.password_hash));
 
@@ -425,8 +472,8 @@ export class EmpleadosService {
       throw new UnauthorizedException('Credenciales incorrectas');
     }
 
-    // El AuthGuard recarga empresa, sucursal y alcance en cada petición
-    const payload: JwtPayload = { sub: empleado.id, rol: 'admin_sucursal' };
+    // El rol sale del tipo de acceso; el AuthGuard recarga alcances en cada petición
+    const payload: JwtPayload = { sub: empleado.id, rol: ROL_POR_TIPO[empleado.tipo_acceso!] };
 
     return {
       id: empleado.id,
@@ -434,6 +481,8 @@ export class EmpleadosService {
       puesto: empleado.puesto,
       tenant_id: empleado.tenant_id,
       sucursal_id: empleado.sucursal_id,
+      tipo_acceso: empleado.tipo_acceso,
+      rol: ROL_POR_TIPO[empleado.tipo_acceso!],
       alcances: (await this.alcancesDe([empleado.id])).get(empleado.id) ?? [],
       empresa_nombre: empleado.empresa ? empleado.empresa.nombre : 'Empresa Principal',
       sucursal_nombre: empleado.sucursal ? empleado.sucursal.nombre : 'Sucursal Base',

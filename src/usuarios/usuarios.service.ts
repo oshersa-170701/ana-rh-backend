@@ -50,8 +50,8 @@ export class UsuariosService {
     if (await this.usuarioRepository.existsBy({ user: dto.user })) {
       throw new ConflictException('Ese usuario ya existe');
     }
-    if (rol === 'admin_empresa' && !dto.tenant_ids?.length) {
-      throw new BadRequestException('Asigna al menos una empresa al administrador');
+    if (rol === 'admin_empresa') {
+      throw new BadRequestException('Los administradores se dan de alta como empleados con tipo de acceso ADMINISTRADOR');
     }
     const usuario = this.usuarioRepository.create({
       id: randomUUID(),
@@ -60,7 +60,7 @@ export class UsuariosService {
       rol,
       nombre: dto.nombre?.trim() || null,
       activo: true,
-      empresas: rol === 'admin_empresa' ? await this.empresasPorId(dto.tenant_ids) : [],
+      empresas: [],
     });
     return vista(await this.usuarioRepository.save(usuario));
   }
@@ -141,8 +141,9 @@ export class UsuariosService {
       typeof passwordPlana === 'string' &&
       (await bcrypt.compare(passwordPlana, usuario.password_hash));
 
-    // Mismo mensaje si el usuario no existe, está inactivo o la contraseña falla
-    if (!usuario || !coincide) {
+    // Mismo mensaje si el usuario no existe, está inactivo o la contraseña falla.
+    // Esta tabla ya solo da acceso al superadmin.
+    if (!usuario || !coincide || usuario.rol !== 'superadmin') {
       throw new UnauthorizedException('Credenciales incorrectas');
     }
 
