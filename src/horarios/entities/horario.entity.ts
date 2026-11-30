@@ -55,6 +55,10 @@ export class Horario {
   @Column({ type: 'smallint', default: 30 })
   anticipacion_min!: number;
 
+  /** Minutos después de la hora de salida a partir de los cuales se detecta tiempo extra. */
+  @Column({ type: 'smallint', default: 30 })
+  minutos_minimos_extra!: number;
+
   /** Inactivo: no se ofrece para nuevas asignaciones; se puede reactivar. */
   @Column({ type: 'boolean', default: true })
   activo!: boolean;

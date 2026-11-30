@@ -1,4 +1,4 @@
-import { calcularDetalle } from './nominas.service';
+import { calcularDetalle, repartirHorasExtra } from './nominas.service';
 import { Empleado } from '../empleados/entities/empleado.entity';
 import { DiaAsistencia, EstadoDia } from '../asistencias/dto/resumen-asistencias.dto';
 import { EstatusIncidencia, TipoIncidencia } from '../incidencias/entities/incidencia.entity';
@@ -18,6 +18,10 @@ function dia(estado: EstadoDia, parcial: Partial<DiaAsistencia> = {}): DiaAsiste
     minutos_trabajados: null,
     horario: null,
     minutos_retardo: null,
+    minutos_salida_anticipada: null,
+    minutos_extra: null,
+    horas_extra_estado: null,
+    horas_extra_aprobadas: 0,
     metodo: null,
     eventos: [],
     corregido: false,
@@ -109,5 +113,37 @@ describe('calcularDetalle', () => {
 
   it('sin registros no paga nada', () => {
     expect(calcularDetalle(empleado, []).total_neto).toBe(0);
+  });
+
+  it('horas extra: las primeras 9 de la semana al doble y el resto al triple', () => {
+    const extra = (fecha: string, horas: number) => ({ tipo: TipoIncidencia.HORA_EXTRA, estatus: EstatusIncidencia.APROBADO, cantidad_horas: String(horas), fecha });
+    // Semana del lunes 2 al domingo 8 de nov: 6 + 6 = 12 h (9 dobles + 3 triples)
+    // Semana siguiente: 2 h (dobles)
+    const r = calcularDetalle(empleado, [
+      dia('COMPLETO', { fecha: '2026-11-02', incidencias: [extra('2026-11-02', 6)] }),
+      dia('COMPLETO', { fecha: '2026-11-08', incidencias: [extra('2026-11-08', 6)] }),
+      dia('COMPLETO', { fecha: '2026-11-09', incidencias: [extra('2026-11-09', 2)] }),
+    ]);
+    expect(r.horas_extra_dobles).toBe(11);
+    expect(r.horas_extra_triples).toBe(3);
+    expect(r.horas_extra).toBe(14);
+    expect(r.pago_horas_extra).toBe((11 * 2 + 3 * 3) * (400 / 8));
+  });
+
+  it('las horas extra por aprobar no se pagan; las salidas anticipadas son informativas', () => {
+    const r = calcularDetalle(empleado, [
+      dia('COMPLETO', { minutos_extra: 90, horas_extra_estado: 'POR_APROBAR' }),
+      dia('COMPLETO', { minutos_salida_anticipada: 25 }),
+    ]);
+    expect(r.horas_extra).toBe(0);
+    expect(r.horas_extra_por_aprobar).toBe(1.5);
+    expect(r.pago_horas_extra).toBe(0);
+    expect(r.salidas_anticipadas).toBe(1);
+    expect(r.minutos_salida_anticipada).toBe(25);
+    expect(r.total_neto).toBe(2 * 400);
+  });
+
+  it('repartirHorasExtra agrupa por semana de lunes a domingo', () => {
+    expect(repartirHorasExtra([{ fecha: '2026-11-08', horas: 10 }, { fecha: '2026-11-09', horas: 10 }])).toEqual({ dobles: 18, triples: 2 });
   });
 });

@@ -66,6 +66,13 @@ export class CreateHorarioDto {
   @Min(0)
   @Max(240)
   anticipacion_min?: number;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  @Max(240)
+  minutos_minimos_extra?: number;
 }
 
 export class UpdateHorarioDto extends PartialType(CreateHorarioDto) {}

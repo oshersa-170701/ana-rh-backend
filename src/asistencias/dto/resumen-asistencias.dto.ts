@@ -66,6 +66,14 @@ export interface DiaAsistencia {
   horario: { nombre: string; hora_entrada: string; hora_salida: string } | null;
   /** Minutos tarde respecto a la hora de entrada, si se pasó de la tolerancia. */
   minutos_retardo: number | null;
+  /** Minutos antes de la hora de salida, si se pasó de la tolerancia (informativo). */
+  minutos_salida_anticipada: number | null;
+  /** Minutos después de la hora de salida, si pasan del mínimo del horario. */
+  minutos_extra: number | null;
+  /** Estado de esas horas extra: se pagan solo las aprobadas. */
+  horas_extra_estado: 'POR_APROBAR' | 'APROBADA' | 'RECHAZADA' | null;
+  /** Horas extra aprobadas ese día (las que se pagan). */
+  horas_extra_aprobadas: number;
   metodo: 'FACIAL' | 'MANUAL' | 'MIXTO' | null;
   /** Checadas individuales del día (para corregirlas). */
   eventos: {

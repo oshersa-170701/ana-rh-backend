@@ -33,8 +33,34 @@ const redondear = (n: number) => Math.round(n * 100) / 100;
  *  - No se pagan: FALTA, PERMISO, descanso sin goce y días SIN SALIDA
  *    (deben corregirse antes de timbrar). Una falta repuesta no se paga, pero
  *    su reposición trabajada sí, así que el efecto neto es como no haber faltado.
- *  - Retardos: solo informativos. Horas extra: incidencias aprobadas, al doble.
+ *  - Retardos y salidas anticipadas: solo informativos.
+ *  - Horas extra: solo las aprobadas (capturadas o detectadas y aprobadas).
+ *    Por semana (lunes a domingo): las primeras 9 al doble y las demás al
+ *    triple (arts. 67 y 68 LFT). Hora = salario diario / 8.
  */
+const HORAS_DOBLES_POR_SEMANA = 9;
+
+/** Lunes (YYYY-MM-DD) de la semana de una fecha. */
+function lunesDe(fecha: string): string {
+  const d = new Date(`${fecha}T12:00:00`);
+  const dia = d.getDay() === 0 ? 7 : d.getDay();
+  d.setDate(d.getDate() - (dia - 1));
+  const dos = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${dos(d.getMonth() + 1)}-${dos(d.getDate())}`;
+}
+
+/** Reparte horas extra aprobadas en dobles y triples por semana. */
+export function repartirHorasExtra(horas: { fecha: string; horas: number }[]) {
+  const porSemana = new Map<string, number>();
+  for (const h of horas) porSemana.set(lunesDe(h.fecha), (porSemana.get(lunesDe(h.fecha)) ?? 0) + h.horas);
+  let dobles = 0;
+  let triples = 0;
+  for (const total of porSemana.values()) {
+    dobles += Math.min(total, HORAS_DOBLES_POR_SEMANA);
+    triples += Math.max(0, total - HORAS_DOBLES_POR_SEMANA);
+  }
+  return { dobles, triples };
+}
 export function calcularDetalle(empleado: Empleado, dias: DiaAsistencia[]) {
   const trabajado = (d: DiaAsistencia) => !!(d.entrada && d.salida);
   const festivosTrabajados = dias.filter((d) => trabajado(d) && d.es_inhabil).length;
@@ -48,14 +74,20 @@ export function calcularDetalle(empleado: Empleado, dias: DiaAsistencia[]) {
   const sinSalida = dias.filter((d) => d.estado === 'SIN_SALIDA' || d.estado === 'EN_CURSO').length;
   const conRetardo = dias.filter((d) => (d.minutos_retardo ?? 0) > 0);
 
-  const horasExtra = dias
-    .flatMap((d) => d.incidencias as Incidencia[])
-    .filter((i) => i.tipo === TipoIncidencia.HORA_EXTRA && i.estatus === EstatusIncidencia.APROBADO)
-    .reduce((suma, i) => suma + Number(i.cantidad_horas), 0);
+  const aprobadas = dias
+    .flatMap((d) => (d.incidencias as Incidencia[]).map((i) => ({ i, fecha: d.fecha })))
+    .filter(({ i }) => i.tipo === TipoIncidencia.HORA_EXTRA && i.estatus === EstatusIncidencia.APROBADO)
+    .map(({ i, fecha }) => ({ fecha: i.fecha ?? fecha, horas: Number(i.cantidad_horas) }));
+  const { dobles, triples } = repartirHorasExtra(aprobadas);
+  const horasExtra = dobles + triples;
+  const porAprobar = dias
+    .filter((d) => d.horas_extra_estado === 'POR_APROBAR')
+    .reduce((s, d) => s + (d.minutos_extra ?? 0), 0) / 60;
+  const conSalidaAnticipada = dias.filter((d) => (d.minutos_salida_anticipada ?? 0) > 0);
 
   const salarioDiario = Number(empleado.salario_diario) || 0;
   const pagoBase = (trabajados + vacaciones + pagadosSinTrabajar) * salarioDiario;
-  const pagoHorasExtra = horasExtra * (salarioDiario / 8) * 2;
+  const pagoHorasExtra = (dobles * 2 + triples * 3) * (salarioDiario / 8);
   const pagoDiasEspeciales = (diasExtra * 2 + festivosTrabajados * 3) * salarioDiario;
 
   return {
@@ -70,7 +102,12 @@ export function calcularDetalle(empleado: Empleado, dias: DiaAsistencia[]) {
     dias_sin_salida: sinSalida,
     retardos: conRetardo.length,
     minutos_retardo: conRetardo.reduce((s, d) => s + (d.minutos_retardo ?? 0), 0),
+    salidas_anticipadas: conSalidaAnticipada.length,
+    minutos_salida_anticipada: conSalidaAnticipada.reduce((s, d) => s + (d.minutos_salida_anticipada ?? 0), 0),
     horas_extra: redondear(horasExtra),
+    horas_extra_dobles: redondear(dobles),
+    horas_extra_triples: redondear(triples),
+    horas_extra_por_aprobar: redondear(porAprobar),
     pago_base: redondear(pagoBase),
     pago_horas_extra: redondear(pagoHorasExtra),
     pago_dias_especiales: redondear(pagoDiasEspeciales),

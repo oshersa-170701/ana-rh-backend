@@ -118,6 +118,7 @@ export class HorariosService {
     if (dto.dias_laborales !== undefined) datos.dias_laborales = dto.dias_laborales;
     if (dto.tolerancia_min !== undefined) datos.tolerancia_min = dto.tolerancia_min;
     if (dto.anticipacion_min !== undefined) datos.anticipacion_min = dto.anticipacion_min;
+    if (dto.minutos_minimos_extra !== undefined) datos.minutos_minimos_extra = dto.minutos_minimos_extra;
     return datos;
   }
 

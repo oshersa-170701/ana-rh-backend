@@ -24,6 +24,7 @@ import { CreateAsistenciaDto } from './dto/create-asistencia.dto';
 import { UpdateAsistenciaDto } from './dto/update-asistencia.dto';
 import { CheckAsistenciaDto } from './dto/check-asistencia.dto';
 import { KioscoAsistenciaDto, SincronizarKioscoDto } from './dto/kiosco-asistencia.dto';
+import { DecisionHorasExtraDto } from './dto/horas-extra.dto';
 import { Contexto, CurrentUser, Public, Roles } from '../auth/auth.decorators';
 import type { JwtPayload } from '../auth/auth.types';
 import { assertSucursal, filtroAlcance } from '../auth/tenant';
@@ -51,6 +52,15 @@ export class AsistenciasController {
     res.setHeader('Content-Disposition', `attachment; filename="${archivo.nombre}"`);
     res.setHeader('Cache-Control', 'no-store');
     return archivo.contenido;
+  }
+
+  /** Aprueba o rechaza las horas extra detectadas de un día (solo las aprobadas se pagan). */
+  @Roles('superadmin', 'admin_empresa', 'admin_sucursal')
+  @Post('horas-extra')
+  async decidirHorasExtra(@Body() dto: DecisionHorasExtraDto, @CurrentUser() user: JwtPayload) {
+    const empleado = await this.asistenciasService.obtenerEmpleado(dto.empleado_id);
+    assertSucursal(user, empleado.tenant_id, empleado.sucursal_id);
+    return this.asistenciasService.decidirHorasExtra(dto, empleado, user);
   }
 
   /** Archivo de eventos (CSV): una fila por checada. */

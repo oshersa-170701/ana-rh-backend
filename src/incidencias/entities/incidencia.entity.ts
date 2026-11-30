@@ -54,6 +54,10 @@ export class Incidencia {
   })
   estatus!: EstatusIncidencia;
 
+  /** MANUAL = capturada por el supervisor; AUTOMATICA = horas extra detectadas por la checada de salida. */
+  @Column({ type: 'varchar', length: 12, default: 'MANUAL' })
+  origen!: 'MANUAL' | 'AUTOMATICA';
+
   /** Supervisor (empleado) que la aprobó. */
   @Column({ type: 'varchar', length: 36, nullable: true })
   aprobado_por!: string | null;

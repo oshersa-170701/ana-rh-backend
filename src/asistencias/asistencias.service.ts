@@ -10,7 +10,7 @@ import { randomUUID } from 'crypto';
 
 import { CheckAsistenciaDto } from './dto/check-asistencia.dto';
 import { Empleado } from 'src/empleados/entities/empleado.entity';
-import { Incidencia, TipoIncidencia } from 'src/incidencias/entities/incidencia.entity';
+import { EstatusIncidencia, Incidencia, TipoIncidencia } from 'src/incidencias/entities/incidencia.entity';
 import { ChecadaSinConexionDto, KioscoAsistenciaDto } from './dto/kiosco-asistencia.dto';
 import { ahoraLocal, evaluarBotonesDia, horaAMinutos } from '../horarios/reglas-kiosco';
 import { CalendarioService } from '../calendario/calendario.service';
@@ -175,6 +175,54 @@ export class AsistenciasService {
     await this.asistenciaRepository.save(nueva);
 
     return { success: true, evento: dto.tipo_evento, fecha, hora };
+  }
+
+  /**
+   * Aprueba o rechaza las horas extra detectadas de un día (salida después
+   * del horario). Solo las aprobadas se pagan en la nómina. No se pueden
+   * aprobar más horas de las detectadas ni tocar periodos cerrados.
+   */
+  async decidirHorasExtra(
+    dto: { empleado_id: string; fecha: string; aprobar: boolean; horas?: number; motivo?: string },
+    empleado: Empleado,
+    user: { sub: string; rol: string },
+  ) {
+    await this.calendarioService.validarPeriodoAbierto(empleado.tenant_id!, dto.fecha, 'decidir horas extra del');
+    const { dias } = await this.resumenDiario(
+      { desde: dto.fecha, hasta: dto.fecha, empleado_id: empleado.id } as ResumenAsistenciasQueryDto,
+      { sinLimiteDeRango: true },
+    );
+    const dia = dias.find((d) => d.empleado.id === empleado.id && d.fecha === dto.fecha);
+    const minutos = dia?.minutos_extra ?? 0;
+    if (!minutos) throw new BadRequestException('No hay tiempo extra detectado ese día');
+
+    const detectadas = Math.round((minutos / 60) * 100) / 100;
+    const horas = dto.aprobar ? dto.horas ?? detectadas : 0;
+    if (dto.aprobar && horas > detectadas + 0.001) {
+      throw new BadRequestException(`Solo se detectaron ${detectadas} h extra ese día`);
+    }
+
+    const existente = await this.incidenciaRepository.findOne({
+      where: { empleado_id: empleado.id, fecha: dto.fecha, tipo: TipoIncidencia.HORA_EXTRA, origen: 'AUTOMATICA' },
+    });
+    const incidencia = existente ?? this.incidenciaRepository.create({
+      id: randomUUID(),
+      tenant_id: empleado.tenant_id!,
+      empleado_id: empleado.id,
+      tipo: TipoIncidencia.HORA_EXTRA,
+      fecha: dto.fecha,
+      origen: 'AUTOMATICA',
+    });
+    incidencia.cantidad_horas = horas;
+    incidencia.estatus = dto.aprobar ? EstatusIncidencia.APROBADO : EstatusIncidencia.RECHAZADO;
+    incidencia.motivo =
+      dto.motivo?.trim() ||
+      (dto.aprobar ? `Horas extra detectadas por la checada de salida (${detectadas} h)` : 'Horas extra no autorizadas');
+    // Supervisor o administrador (empleados) → aprobado_por; superadmin → aprobado_por_usuario
+    incidencia.aprobado_por = user.rol === 'superadmin' ? null : user.sub;
+    incidencia.aprobado_por_usuario = user.rol === 'superadmin' ? user.sub : null;
+    await this.incidenciaRepository.save(incidencia);
+    return { fecha: dto.fecha, estado: dto.aprobar ? 'APROBADA' : 'RECHAZADA', horas, detectadas };
   }
 
   /**
@@ -415,6 +463,10 @@ export class AsistenciasService {
               }
             : null,
           minutos_retardo: null,
+          minutos_salida_anticipada: null,
+          minutos_extra: null,
+          horas_extra_estado: null,
+          horas_extra_aprobadas: 0,
           metodo: null,
           eventos: [],
           corregido: false,
@@ -506,6 +558,29 @@ export class AsistenciasService {
         const tarde = Math.round(aMinutos(dia.entrada) - horaAMinutos(r.horario.hora_entrada));
         dia.minutos_retardo = tarde > r.horario.tolerancia_min ? tarde : 0;
       }
+
+      // Salida anticipada y tiempo extra contra la hora de salida de ESE día.
+      // Días extra y festivos trabajados ya se pagan completos aparte.
+      if (r.laboral && r.horario && dia.salida && !dia.es_inhabil && dia.tipo_dia !== 'DIA_EXTRA') {
+        const diferencia = Math.round(aMinutos(dia.salida) - horaAMinutos(r.horario.hora_salida));
+        dia.minutos_salida_anticipada = -diferencia > r.horario.tolerancia_min ? -diferencia : 0;
+        dia.minutos_extra = diferencia >= (r.horario.minutos_minimos_extra ?? 30) ? diferencia : 0;
+      }
+
+      // Horas extra del día: aprobadas (cualquier origen) y decisión sobre lo detectado
+      const extras = (dia.incidencias as Incidencia[]).filter((i) => i.tipo === TipoIncidencia.HORA_EXTRA);
+      dia.horas_extra_aprobadas = extras
+        .filter((i) => i.estatus === EstatusIncidencia.APROBADO)
+        .reduce((s, i) => s + Number(i.cantidad_horas), 0);
+      const automatica = extras.find((i) => i.origen === 'AUTOMATICA');
+      if (automatica) {
+        dia.horas_extra_estado =
+          automatica.estatus === EstatusIncidencia.APROBADO ? 'APROBADA'
+          : automatica.estatus === EstatusIncidencia.RECHAZADO ? 'RECHAZADA'
+          : 'POR_APROBAR';
+      } else if ((dia.minutos_extra ?? 0) > 0) {
+        dia.horas_extra_estado = 'POR_APROBAR';
+      }
     }
 
     // Faltas repuestas: la reposición (dentro del rango) se trabajó completa
@@ -537,6 +612,13 @@ export class AsistenciasService {
         minutos_trabajados: filas.reduce((s, f) => s + (f.minutos_trabajados ?? 0), 0),
         incidencias: incidencias.length,
         retardos: filas.filter((f) => (f.minutos_retardo ?? 0) > 0).length,
+        salidas_anticipadas: filas.filter((f) => (f.minutos_salida_anticipada ?? 0) > 0).length,
+        horas_extra_por_aprobar:
+          Math.round(
+            filas
+              .filter((f) => f.horas_extra_estado === 'POR_APROBAR')
+              .reduce((s, f) => s + (f.minutos_extra ?? 0), 0) / 60 * 100,
+          ) / 100,
         faltas: contar('FALTA'),
         faltas_repuestas: contar('FALTA_REPUESTA'),
         dias_vacaciones: contar('VACACIONES'),

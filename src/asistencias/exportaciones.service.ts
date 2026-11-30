@@ -108,7 +108,8 @@ export class ExportacionesService {
       [
         'Fecha', 'Colaborador', 'Puesto', 'Sucursal', 'Estado', 'Tipo de día', 'Motivo del día',
         'Entrada', 'Salida a comer', 'Regreso de comer', 'Salida',
-        'Minutos de comida', 'Horas trabajadas', 'Minutos de retardo', 'Corregido a mano',
+        'Minutos de comida', 'Horas trabajadas', 'Minutos de retardo', 'Minutos de salida anticipada',
+        'Minutos extra detectados', 'Horas extra', 'Horas extra aprobadas', 'Corregido a mano',
       ],
       dias.map((d) => [
         d.fecha,
@@ -125,6 +126,11 @@ export class ExportacionesService {
         d.minutos_almuerzo,
         horas(d.minutos_trabajados),
         d.minutos_retardo,
+        d.minutos_salida_anticipada,
+        d.minutos_extra,
+        d.horas_extra_estado === 'POR_APROBAR' ? 'Por aprobar' : d.horas_extra_estado === 'APROBADA' ? 'Aprobadas'
+          : d.horas_extra_estado === 'RECHAZADA' ? 'Rechazadas' : '',
+        d.horas_extra_aprobadas || '',
         d.corregido ? 'Sí' : 'No',
       ]),
     );
@@ -146,7 +152,9 @@ export function csvPrenomina(nomina: Nomina): ArchivoCsv {
     [
       'Colaborador', 'CURP', 'NSS', 'Puesto', 'Salario diario',
       'Días trabajados', 'Vacaciones', 'Pagados sin trabajar', 'Permisos', 'Faltas', 'Faltas repuestas',
-      'Días extra (2x)', 'Festivos trabajados (3x)', 'Días sin salida', 'Retardos', 'Minutos de retardo', 'Horas extra',
+      'Días extra (2x)', 'Festivos trabajados (3x)', 'Días sin salida', 'Retardos', 'Minutos de retardo',
+      'Salidas anticipadas', 'Minutos de salida anticipada',
+      'Horas extra dobles', 'Horas extra triples', 'Horas extra por aprobar (no pagadas)',
       'Pago base', 'Pago horas extra', 'Pago días especiales', 'Total neto',
     ],
     detalles.map((d) => [
@@ -166,7 +174,11 @@ export function csvPrenomina(nomina: Nomina): ArchivoCsv {
       d.dias_sin_salida,
       d.retardos,
       d.minutos_retardo,
-      d.horas_extra,
+      d.salidas_anticipadas,
+      d.minutos_salida_anticipada,
+      d.horas_extra_dobles,
+      d.horas_extra_triples,
+      d.horas_extra_por_aprobar,
       dinero(d.pago_base),
       dinero(d.pago_horas_extra),
       dinero(d.pago_dias_especiales),

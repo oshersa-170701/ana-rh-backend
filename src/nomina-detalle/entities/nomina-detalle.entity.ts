@@ -65,6 +65,25 @@ export class NominaDetalle {
   @Column({ type: 'decimal', precision: 5, scale: 2, default: 0 })
   horas_extra!: number;
 
+  /** Primeras 9 horas extra de cada semana (al doble). */
+  @Column({ type: 'decimal', precision: 6, scale: 2, default: 0 })
+  horas_extra_dobles!: number;
+
+  /** Horas extra que pasan de 9 en la semana (al triple). */
+  @Column({ type: 'decimal', precision: 6, scale: 2, default: 0 })
+  horas_extra_triples!: number;
+
+  /** Detectadas y no aprobadas todavía (no se pagan). */
+  @Column({ type: 'decimal', precision: 6, scale: 2, default: 0 })
+  horas_extra_por_aprobar!: number;
+
+  /** Salidas antes de la hora (informativo). */
+  @Column({ type: 'int', default: 0 })
+  salidas_anticipadas!: number;
+
+  @Column({ type: 'int', default: 0 })
+  minutos_salida_anticipada!: number;
+
   @Column({ type: 'decimal', precision: 10, scale: 2, default: 0 })
   pago_base!: number;
 
