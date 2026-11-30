@@ -8,6 +8,7 @@ import {
   Delete,
   Query,
   BadRequestException,
+  Res,
 } from '@nestjs/common';
 import { NominasService } from './nominas.service';
 import { CreateNominaDto } from './dto/create-nomina.dto';
@@ -16,6 +17,8 @@ import { EstatusNomina } from './entities/nomina.entity';
 import { CurrentUser, Roles } from '../auth/auth.decorators';
 import type { JwtPayload } from '../auth/auth.types';
 import { assertTenant } from '../auth/tenant';
+import { csvPrenomina } from '../asistencias/exportaciones.service';
+import type { Response } from 'express';
 
 @Roles('superadmin', 'admin_empresa', 'admin_sucursal')
 @Controller('nominas')
@@ -37,6 +40,22 @@ export class NominasController {
     }
     assertTenant(user, tenantId);
     return this.nominasService.findByTenant(tenantId);
+  }
+
+  /** Prenómina en CSV (se abre en Excel). */
+  @Get(':id/exportar')
+  async exportar(
+    @Param('id') id: string,
+    @CurrentUser() user: JwtPayload,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const nomina = await this.nominasService.findOne(id);
+    assertTenant(user, nomina.tenant_id);
+    const archivo = csvPrenomina(nomina);
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="${archivo.nombre}"`);
+    res.setHeader('Cache-Control', 'no-store');
+    return archivo.contenido;
   }
 
   @Get(':id')

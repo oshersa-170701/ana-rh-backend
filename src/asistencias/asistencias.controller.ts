@@ -8,6 +8,7 @@ import {
   Param,
   Delete,
   Query,
+  Res,
   BadRequestException,
   UseGuards,
 } from '@nestjs/common';
@@ -17,6 +18,8 @@ import { CorreccionesService } from './correcciones.service';
 import { KioscoActual, KioscoGuard } from '../kioscos/kiosco.guard';
 import { Kiosco } from '../kioscos/entities/kiosco.entity';
 import { AsistenciasService } from './asistencias.service';
+import { ArchivoCsv, ExportacionesService } from './exportaciones.service';
+import type { Response } from 'express';
 import { CreateAsistenciaDto } from './dto/create-asistencia.dto';
 import { UpdateAsistenciaDto } from './dto/update-asistencia.dto';
 import { CheckAsistenciaDto } from './dto/check-asistencia.dto';
@@ -31,7 +34,48 @@ export class AsistenciasController {
   constructor(
     private readonly asistenciasService: AsistenciasService,
     private readonly correccionesService: CorreccionesService,
+    private readonly exportaciones: ExportacionesService,
   ) {}
+
+  /** Filtros del usuario acotados a su alcance (igual que el resumen). */
+  private acotar(filtros: ResumenAsistenciasQueryDto, user: JwtPayload, ctx: { tenant_id?: string; sucursal_id?: string }) {
+    const alcance = filtroAlcance(user, {
+      tenant_id: filtros.tenant_id ?? ctx.tenant_id,
+      sucursal_id: filtros.sucursal_id ?? ctx.sucursal_id,
+    });
+    return { ...filtros, tenant_id: alcance.tenant_id, sucursal_id: alcance.sucursal_id };
+  }
+
+  private enviarCsv(res: Response, archivo: ArchivoCsv) {
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="${archivo.nombre}"`);
+    res.setHeader('Cache-Control', 'no-store');
+    return archivo.contenido;
+  }
+
+  /** Archivo de eventos (CSV): una fila por checada. */
+  @Roles('superadmin', 'admin_empresa', 'admin_sucursal')
+  @Get('exportar/checadas')
+  async exportarChecadas(
+    @Query() filtros: ResumenAsistenciasQueryDto,
+    @CurrentUser() user: JwtPayload,
+    @Contexto() ctx: { tenant_id?: string; sucursal_id?: string },
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    return this.enviarCsv(res, await this.exportaciones.checadas(this.acotar(filtros, user, ctx)));
+  }
+
+  /** Resumen diario (CSV): una fila por colaborador y día. */
+  @Roles('superadmin', 'admin_empresa', 'admin_sucursal')
+  @Get('exportar/resumen')
+  async exportarResumen(
+    @Query() filtros: ResumenAsistenciasQueryDto,
+    @CurrentUser() user: JwtPayload,
+    @Contexto() ctx: { tenant_id?: string; sucursal_id?: string },
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    return this.enviarCsv(res, await this.exportaciones.resumen(this.acotar(filtros, user, ctx)));
+  }
 
   /** Kiosco de checado facial: público, fecha/hora las fija el servidor. */
   @Public()

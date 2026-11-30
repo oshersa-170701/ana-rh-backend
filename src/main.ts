@@ -37,6 +37,8 @@ async function bootstrap() {
   app.enableCors({
     origin: origenes,
     methods: 'GET,HEAD,PUT,PATCH,POST,DELETE',
+    // El front lee el nombre del archivo en las exportaciones CSV
+    exposedHeaders: ['Content-Disposition'],
     preflightContinue: false,
     optionsSuccessStatus: 204,
   });
