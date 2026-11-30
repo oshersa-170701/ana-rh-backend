@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { CreateSucursaleDto } from './dto/create-sucursale.dto';
@@ -21,11 +21,10 @@ export class SucursalesService {
     return await this.sucursalRepository.save(nuevaSucursal);
   }
 async findAll() {
-    // ✨ Cambiado de ['empresa'] a un objeto con tipado seguro
+    // Ordenadas por empresa y nombre (hay muchas "Centro"/"Norte")
     return await this.sucursalRepository.find({
-      relations: {
-        empresa: true
-      }
+      relations: { empresa: true },
+      order: { empresa: { nombre: 'ASC' }, nombre: 'ASC' },
     });
   }
 
@@ -50,20 +49,36 @@ async findAll() {
     return await this.sucursalRepository.save(sucursal);
   }
 
-  async remove(id: string) {
+  /** Nunca se borra: la sucursal queda inactiva (no se ofrece en selectores). */
+  async cambiarEstado(id: string, activo: boolean) {
     const sucursal = await this.findOne(id);
-    return await this.sucursalRepository.remove(sucursal);
+    if (!activo) {
+      const [{ total }] = await this.sucursalRepository.manager.query(
+        'SELECT COUNT(*) AS total FROM empleados WHERE sucursal_id = ? AND estatus = 1',
+        [id],
+      );
+      if (Number(total) > 0) {
+        throw new BadRequestException(
+          `La sucursal tiene ${total} colaborador(es) activo(s). Muévelos o inactívalos antes.`,
+        );
+      }
+    }
+    sucursal.activo = activo;
+    return await this.sucursalRepository.save(sucursal);
   }
+
   // ✨ NUEVO MÉTODO: Query directa a MySQL filtrando por la empresa activa
   async findByTenant(tenantId: string) {
     return await this.sucursalRepository.find({
-      where: { 
+      where: {
+        activo: true,
         // Ajusta 'tenant_id' si en tu entidad se llama de otra forma (ej. tenant: { id: tenantId })
         tenant_id: tenantId 
       },
       relations: {
         empresa: true
-      }
+      },
+      order: { nombre: 'ASC' },
     });
   }
 }

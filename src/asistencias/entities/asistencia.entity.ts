@@ -3,6 +3,7 @@ import {
   Column,
   PrimaryColumn,
   CreateDateColumn,
+  DeleteDateColumn,
   ManyToOne,
   JoinColumn,
 } from 'typeorm';
@@ -69,6 +70,10 @@ export class Asistencia {
 
   @CreateDateColumn({ type: 'timestamp' })
   created_at!: Date;
+
+  /** Registro inactivado (nunca se borra); las consultas lo ignoran. */
+  @DeleteDateColumn({ name: 'inactivado_at', type: 'timestamp', nullable: true })
+  inactivado_at!: Date | null;
 
   // --- Relaciones ---
   @ManyToOne(() => Empresa)

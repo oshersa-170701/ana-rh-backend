@@ -137,7 +137,8 @@ export class CorreccionesService {
     const nombre = await this.nombreDe(user);
 
     return this.dataSource.transaction(async (manager) => {
-      await manager.delete(Asistencia, asistencia.id);
+      // La checada se inactiva (queda en la base) y la bitácora guarda el motivo
+      await manager.softDelete(Asistencia, asistencia.id);
       await this.registrar(manager, asistencia, AccionCorreccion.ELIMINAR, asistencia.hora, null, dto.motivo, user, nombre);
       return { eliminado: true };
     });
@@ -167,7 +168,7 @@ export class CorreccionesService {
       .createQueryBuilder('n')
       .where('n.tenant_id = :tenantId', { tenantId })
       .andWhere(':fecha BETWEEN n.periodo_inicio AND n.periodo_fin', { fecha })
-      .andWhere('n.estatus != :borrador', { borrador: EstatusNomina.BORRADOR })
+      .andWhere('n.estatus IN (:...cerradas)', { cerradas: [EstatusNomina.TIMBRADA, EstatusNomina.PAGADA] })
       .getOne();
     if (cerrada) {
       throw new BadRequestException(
@@ -197,7 +198,7 @@ export class CorreccionesService {
   private async nombreDe(user: JwtPayload): Promise<string | null> {
     if (user.rol === 'superadmin') {
       const u = await this.dataSource.getRepository(Usuario).findOneBy({ id: user.sub });
-      return u ? `${u.user} (superadmin)` : 'superadmin';
+      return u ? `${u.nombre || u.user} (superadmin)` : 'superadmin';
     }
     const e = await this.empleadoRepository.findOneBy({ id: user.sub });
     return e?.nombre_completo ?? null;

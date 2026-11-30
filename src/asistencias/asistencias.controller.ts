@@ -21,9 +21,9 @@ import { CreateAsistenciaDto } from './dto/create-asistencia.dto';
 import { UpdateAsistenciaDto } from './dto/update-asistencia.dto';
 import { CheckAsistenciaDto } from './dto/check-asistencia.dto';
 import { KioscoAsistenciaDto } from './dto/kiosco-asistencia.dto';
-import { CurrentUser, Public, Roles } from '../auth/auth.decorators';
+import { Contexto, CurrentUser, Public, Roles } from '../auth/auth.decorators';
 import type { JwtPayload } from '../auth/auth.types';
-import { assertSucursal } from '../auth/tenant';
+import { assertSucursal, filtroAlcance } from '../auth/tenant';
 
 @Roles('superadmin')
 @Controller('asistencias')
@@ -44,25 +44,28 @@ export class AsistenciasController {
 
   /**
    * Resumen diario por empleado. Debe declararse antes de GET ':id'.
-   * El supervisor queda limitado a su empresa y sucursal sin importar lo que envíe.
+   * Siempre se acota al alcance del usuario, sin importar lo que envíe.
    */
-  @Roles('superadmin', 'admin_sucursal')
+  @Roles('superadmin', 'admin_empresa', 'admin_sucursal')
   @Get('resumen')
   resumen(
     @Query() filtros: ResumenAsistenciasQueryDto,
     @CurrentUser() user: JwtPayload,
+    @Contexto() ctx: { tenant_id?: string; sucursal_id?: string },
   ) {
-    if (user.rol !== 'superadmin') {
-      filtros.tenant_id = user.tenant_id ?? '00000000-0000-4000-8000-000000000000';
-      filtros.sucursal_id = user.sucursal_id ?? '00000000-0000-4000-8000-000000000000';
-    }
+    const alcance = filtroAlcance(user, {
+      tenant_id: filtros.tenant_id ?? ctx.tenant_id,
+      sucursal_id: filtros.sucursal_id ?? ctx.sucursal_id,
+    });
+    filtros.tenant_id = alcance.tenant_id;
+    filtros.sucursal_id = alcance.sucursal_id;
     return this.asistenciasService.resumenDiario(filtros);
   }
 
   // ── Correcciones auditadas (supervisor de la sucursal o superadmin) ──
 
   /** Bitácora de correcciones de un empleado en un rango de fechas. */
-  @Roles('superadmin', 'admin_sucursal')
+  @Roles('superadmin', 'admin_empresa', 'admin_sucursal')
   @Get('correcciones')
   async historialCorrecciones(
     @Query() filtros: ResumenAsistenciasQueryDto,
@@ -77,7 +80,7 @@ export class AsistenciasController {
   }
 
   /** Agrega una checada faltante. */
-  @Roles('superadmin', 'admin_sucursal')
+  @Roles('superadmin', 'admin_empresa', 'admin_sucursal')
   @Post('correcciones')
   async crearCorreccion(@Body() dto: CrearCorreccionDto, @CurrentUser() user: JwtPayload) {
     const empleado = await this.correccionesService.obtenerEmpleado(dto.empleado_id);
@@ -86,7 +89,7 @@ export class AsistenciasController {
   }
 
   /** Cambia la hora de una checada existente. */
-  @Roles('superadmin', 'admin_sucursal')
+  @Roles('superadmin', 'admin_empresa', 'admin_sucursal')
   @Patch('correcciones/:asistenciaId')
   async editarCorreccion(
     @Param('asistenciaId') asistenciaId: string,
@@ -99,7 +102,7 @@ export class AsistenciasController {
   }
 
   /** Elimina una checada registrada por error. */
-  @Roles('superadmin', 'admin_sucursal')
+  @Roles('superadmin', 'admin_empresa', 'admin_sucursal')
   @Delete('correcciones/:asistenciaId')
   async eliminarCorreccion(
     @Param('asistenciaId') asistenciaId: string,
@@ -147,7 +150,7 @@ export class AsistenciasController {
     );
   }
 
-  @Roles('superadmin', 'admin_sucursal')
+  @Roles('superadmin', 'admin_empresa', 'admin_sucursal')
   @Get('sucursal/:tenantId/:sucursalId')
   findBySucursal(
     @Param('tenantId') tenantId: string,

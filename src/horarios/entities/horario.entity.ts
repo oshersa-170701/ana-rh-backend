@@ -55,6 +55,10 @@ export class Horario {
   @Column({ type: 'smallint', default: 30 })
   anticipacion_min!: number;
 
+  /** Inactivo: no se ofrece para nuevas asignaciones; se puede reactivar. */
+  @Column({ type: 'boolean', default: true })
+  activo!: boolean;
+
   @CreateDateColumn({ type: 'timestamp' })
   created_at!: Date;
 

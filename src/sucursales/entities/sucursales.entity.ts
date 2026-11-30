@@ -15,6 +15,10 @@ export class Sucursale {
   @Column({ type: 'text', nullable: true })
   direccion?: string;
 
+  /** Inactiva: no se ofrece en selectores; se puede reactivar. */
+  @Column({ type: 'boolean', default: true })
+  activo!: boolean;
+
   @CreateDateColumn({ type: 'timestamp' })
   created_at!: Date;
 

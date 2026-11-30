@@ -25,7 +25,7 @@ export class EmpresasService {
   }
 
   async findAll() {
-    return await this.empresaRepository.find();
+    return await this.empresaRepository.find({ order: { nombre: 'ASC' } });
   }
 
   async findOne(id: string) {
@@ -43,8 +43,11 @@ export class EmpresasService {
     return await this.empresaRepository.save(empresa);
   }
 
+  /** Nunca se borra: la empresa queda inactiva. */
   async remove(id: string) {
     const empresa = await this.findOne(id);
-    return await this.empresaRepository.remove(empresa);
+    empresa.estatus = false;
+    return await this.empresaRepository.save(empresa);
   }
+
 }

@@ -17,7 +17,7 @@ import { CurrentUser, Roles } from '../auth/auth.decorators';
 import type { JwtPayload } from '../auth/auth.types';
 import { assertTenant } from '../auth/tenant';
 
-@Roles('superadmin', 'admin_sucursal')
+@Roles('superadmin', 'admin_empresa', 'admin_sucursal')
 @Controller('nominas')
 export class NominasController {
   constructor(private readonly nominasService: NominasService) {}

@@ -6,6 +6,8 @@ export enum EstatusNomina {
   BORRADOR = 'BORRADOR',
   TIMBRADA = 'TIMBRADA',
   PAGADA = 'PAGADA',
+  /** Las nóminas no se borran: se cancelan. */
+  CANCELADA = 'CANCELADA',
 }
 
 @Entity('nominas')

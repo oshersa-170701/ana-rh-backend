@@ -54,8 +54,13 @@ export class Incidencia {
   })
   estatus!: EstatusIncidencia;
 
-  @Column({ type: 'varchar', length: 36, nullable: false }) // ✨ Ya no es nullable
-  aprobado_por!: string;
+  /** Supervisor (empleado) que la aprobó. */
+  @Column({ type: 'varchar', length: 36, nullable: true })
+  aprobado_por!: string | null;
+
+  /** Administrador (cuenta de usuarios) que la aprobó. */
+  @Column({ type: 'varchar', length: 36, nullable: true })
+  aprobado_por_usuario!: string | null;
 
   @CreateDateColumn({ type: 'timestamp' })
   created_at!: Date;

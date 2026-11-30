@@ -10,47 +10,64 @@ import {
   Put,
   Query,
 } from '@nestjs/common';
+import { IsBoolean } from 'class-validator';
 import { HorariosService } from './horarios.service';
+
+class EstadoHorarioDto {
+  @IsBoolean({ message: 'activo debe ser true o false' })
+  activo!: boolean;
+}
 import {
   AsignarHorarioDto,
   CreateHorarioDto,
   FiltroHorariosDto,
   UpdateHorarioDto,
 } from './dto/horario.dto';
-import { CurrentUser, Roles } from '../auth/auth.decorators';
+import { Contexto, CurrentUser, Roles } from '../auth/auth.decorators';
 import type { JwtPayload } from '../auth/auth.types';
-import { assertSucursal } from '../auth/tenant';
+import { assertSucursal, filtroAlcance } from '../auth/tenant';
+import { AlcanceService } from '../auth/alcance.service';
 import { CalendarioService } from '../calendario/calendario.service';
 
 /**
- * Horarios por sucursal. El supervisor solo ve, crea y asigna horarios de su
- * propia empresa y sucursal; el superadmin opera sobre cualquiera.
+ * Horarios por sucursal, acotados al alcance del usuario (supervisor de su
+ * sucursal o empresa, administrador de sus empresas, superadmin de todas).
  */
-@Roles('superadmin', 'admin_sucursal')
+@Roles('superadmin', 'admin_empresa', 'admin_sucursal')
 @Controller('horarios')
 export class HorariosController {
   constructor(
     private readonly horariosService: HorariosService,
     private readonly calendarioService: CalendarioService,
+    private readonly alcanceService: AlcanceService,
   ) {}
 
   @Get()
-  listar(@Query() filtro: FiltroHorariosDto, @CurrentUser() user: JwtPayload) {
-    if (user.rol !== 'superadmin') {
-      return this.horariosService.listar({
-        tenant_id: user.tenant_id ?? '__sin_tenant__',
-        sucursal_id: user.sucursal_id ?? '__sin_sucursal__',
-      });
-    }
-    return this.horariosService.listar({
-      ...(filtro.tenant_id && { tenant_id: filtro.tenant_id }),
-      ...(filtro.sucursal_id && { sucursal_id: filtro.sucursal_id }),
-    });
+  listar(
+    @Query() filtro: FiltroHorariosDto,
+    @CurrentUser() user: JwtPayload,
+    @Contexto() ctx: { tenant_id?: string; sucursal_id?: string },
+  ) {
+    return this.horariosService.listar(
+      filtroAlcance(user, {
+        tenant_id: filtro.tenant_id ?? ctx.tenant_id,
+        sucursal_id: filtro.sucursal_id ?? ctx.sucursal_id,
+      }),
+    );
   }
 
   @Post()
-  async crear(@Body() dto: CreateHorarioDto, @CurrentUser() user: JwtPayload) {
-    const sucursalId = user.rol === 'superadmin' ? dto.sucursal_id : user.sucursal_id;
+  async crear(
+    @Body() dto: CreateHorarioDto,
+    @CurrentUser() user: JwtPayload,
+    @Contexto() ctx: { tenant_id?: string; sucursal_id?: string },
+  ) {
+    // Sucursal indicada o la activa; si solo supervisa una, esa
+    const sucursalId =
+      user.rol === 'superadmin'
+        ? dto.sucursal_id
+        : (await this.alcanceService.destino(user, { tenant_id: ctx.tenant_id, sucursal_id: dto.sucursal_id ?? ctx.sucursal_id }))
+            .sucursal_id;
     if (!sucursalId) {
       throw new BadRequestException('Indica la sucursal del horario');
     }
@@ -74,6 +91,7 @@ export class HorariosController {
       : null;
     if (horario) {
       assertSucursal(user, horario.tenant_id, horario.sucursal_id);
+      if (!horario.activo) throw new BadRequestException('El horario está inactivo; reactívalo para asignarlo');
       if (horario.sucursal_id !== empleado.sucursal_id) {
         throw new BadRequestException('El horario pertenece a otra sucursal que la del empleado');
       }
@@ -95,10 +113,23 @@ export class HorariosController {
     return this.horariosService.actualizar(horario, dto);
   }
 
+  /** Activa o inactiva el horario (nunca se borra). */
+  @Patch(':id/estado')
+  async cambiarEstado(
+    @Param('id') id: string,
+    @Body() dto: EstadoHorarioDto,
+    @CurrentUser() user: JwtPayload,
+  ) {
+    const horario = await this.horariosService.obtener(id);
+    assertSucursal(user, horario.tenant_id, horario.sucursal_id);
+    return this.horariosService.cambiarEstado(horario, dto.activo);
+  }
+
+  /** Compatibilidad: DELETE ya no borra, inactiva. */
   @Delete(':id')
   async eliminar(@Param('id') id: string, @CurrentUser() user: JwtPayload) {
     const horario = await this.horariosService.obtener(id);
     assertSucursal(user, horario.tenant_id, horario.sucursal_id);
-    return this.horariosService.eliminar(horario);
+    return this.horariosService.cambiarEstado(horario, false);
   }
 }

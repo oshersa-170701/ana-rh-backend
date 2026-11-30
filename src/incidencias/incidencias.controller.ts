@@ -19,8 +19,8 @@ import { assertSucursal } from '../auth/tenant';
 export class IncidenciasController {
   constructor(private readonly incidenciasService: IncidenciasService) {}
 
-  /** Solo el supervisor registra incidencias; él queda como aprobador. */
-  @Roles('admin_sucursal')
+  /** El supervisor o el administrador registran incidencias y quedan como aprobadores. */
+  @Roles('admin_empresa', 'admin_sucursal')
   @Post()
   async create(
     @Body() createIncidenciaDto: CreateIncidenciaDto,
@@ -34,8 +34,10 @@ export class IncidenciasController {
     return this.incidenciasService.create({
       ...createIncidenciaDto,
       tenant_id: empleado.tenant_id!,
-      aprobado_por: user.sub, // nunca se confía en el aprobador enviado por el cliente
-    });
+      // Nunca se confía en el aprobador enviado por el cliente
+      aprobado_por: user.sub, // supervisor o administrador (ambos son empleados)
+      aprobado_por_usuario: null,
+    } as any);
   }
 
   @Get()
@@ -61,7 +63,7 @@ export class IncidenciasController {
     return this.incidenciasService.remove(id);
   }
 
-  @Roles('superadmin', 'admin_sucursal')
+  @Roles('superadmin', 'admin_empresa', 'admin_sucursal')
   @Get('sucursal/:tenantId/:sucursalId')
   findBySucursal(
     @Param('tenantId') tenantId: string,

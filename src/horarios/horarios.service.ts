@@ -87,10 +87,25 @@ export class HorariosService {
     return this.horarioRepository.save(horario);
   }
 
-  async eliminar(horario: Horario) {
-    // La FK pone en NULL el horario de los empleados asignados
-    await this.horarioRepository.delete(horario.id);
-    return { eliminado: true };
+  /**
+   * Nunca se borra: se inactiva. No se permite mientras alguien lo tenga
+   * asignado hoy o a futuro (el historial pasado se conserva).
+   */
+  async cambiarEstado(horario: Horario, activo: boolean) {
+    if (!activo) {
+      const [{ total }] = await this.horarioRepository.manager.query(
+        `SELECT COUNT(DISTINCT empleado_id) AS total FROM empleado_horarios
+         WHERE horario_id = ? AND inactivado_at IS NULL AND (hasta IS NULL OR hasta >= CURDATE())`,
+        [horario.id],
+      );
+      if (Number(total) > 0) {
+        throw new BadRequestException(
+          `El horario está asignado a ${total} colaborador(es). Asígnales otro horario antes de inactivarlo.`,
+        );
+      }
+    }
+    horario.activo = activo;
+    return this.horarioRepository.save(horario);
   }
 
   private normalizar<T extends Partial<CreateHorarioDto>>(dto: T) {

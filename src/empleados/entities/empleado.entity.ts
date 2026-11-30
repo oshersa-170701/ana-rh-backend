@@ -56,6 +56,18 @@ export class Empleado {
   @Column({ type: 'varchar', length: 255, nullable: true, select: false })
   password_hash!: string | null;
 
+  /** Tipo de acceso al panel (null = sin acceso). */
+  @Column({ type: 'enum', enum: ['SUPERVISOR', 'ADMINISTRADOR'], nullable: true })
+  tipo_acceso!: 'SUPERVISOR' | 'ADMINISTRADOR' | null;
+
+  /** Columna anterior (informativa): SUCURSAL o EMPRESA. */
+  @Column({ type: 'varchar', length: 10, default: 'SUCURSAL' })
+  alcance_supervisor!: 'SUCURSAL' | 'EMPRESA';
+
+  /** Acceso de supervisor suspendido sin perder su usuario. */
+  @Column({ type: 'boolean', default: true })
+  acceso_activo!: boolean;
+
   @CreateDateColumn({ type: 'timestamp' })
   created_at!: Date;
 
