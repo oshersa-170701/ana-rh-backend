@@ -12,15 +12,15 @@ export class ResumenAsistenciasQueryDto {
   hasta!: string;
 
   @IsOptional()
-  @IsUUID('4', { message: 'tenant_id debe ser un UUID válido' })
+  @IsUUID('all', { message: 'tenant_id debe ser un UUID válido' })
   tenant_id?: string;
 
   @IsOptional()
-  @IsUUID('4', { message: 'sucursal_id debe ser un UUID válido' })
+  @IsUUID('all', { message: 'sucursal_id debe ser un UUID válido' })
   sucursal_id?: string;
 
   @IsOptional()
-  @IsUUID('4', { message: 'empleado_id debe ser un UUID válido' })
+  @IsUUID('all', { message: 'empleado_id debe ser un UUID válido' })
   empleado_id?: string;
 }
 

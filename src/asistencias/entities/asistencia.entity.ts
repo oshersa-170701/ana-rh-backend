@@ -60,6 +60,17 @@ export class Asistencia {
   @Column({ type: 'varchar', length: 36, nullable: true })
   kiosco_id!: string | null;
 
+  /** Id que generó la tableta: evita duplicados al reenviar checadas. */
+  @Column({ type: 'varchar', length: 36, nullable: true, unique: true })
+  id_cliente!: string | null;
+
+  /** Capturada sin internet (fecha/hora de la tableta) y sincronizada después. */
+  @Column({ type: 'boolean', default: false })
+  capturada_sin_conexion!: boolean;
+
+  @Column({ type: 'timestamp', nullable: true })
+  sincronizada_at!: Date | null;
+
   /** Quién capturó o corrigió la checada manualmente (null = kiosco). */
   @Column({ type: 'varchar', length: 36, nullable: true })
   registrado_por!: string | null;

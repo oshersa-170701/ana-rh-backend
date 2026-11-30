@@ -1,7 +1,7 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Kiosco } from '../kioscos/entities/kiosco.entity';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { In, Repository } from 'typeorm';
 import { CreateAsistenciaDto } from './dto/create-asistencia.dto';
 import { UpdateAsistenciaDto } from './dto/update-asistencia.dto';
 // 1. ✨ IMPORTACIÓN CORREGIDA: Traemos la Entidad y los dos Enums necesarios
@@ -11,7 +11,7 @@ import { randomUUID } from 'crypto';
 import { CheckAsistenciaDto } from './dto/check-asistencia.dto';
 import { Empleado } from 'src/empleados/entities/empleado.entity';
 import { Incidencia, TipoIncidencia } from 'src/incidencias/entities/incidencia.entity';
-import { KioscoAsistenciaDto } from './dto/kiosco-asistencia.dto';
+import { ChecadaSinConexionDto, KioscoAsistenciaDto } from './dto/kiosco-asistencia.dto';
 import { ahoraLocal, evaluarBotonesDia, horaAMinutos } from '../horarios/reglas-kiosco';
 import { CalendarioService } from '../calendario/calendario.service';
 import { DiaResuelto } from '../calendario/resolver-dia';
@@ -145,6 +145,12 @@ export class AsistenciasService {
       throw new BadRequestException('El colaborador no tiene empresa asignada');
     }
 
+    // Reenvío de una checada que ya llegó (la respuesta anterior se perdió)
+    if (dto.id_cliente) {
+      const previa = await this.asistenciaRepository.findOne({ where: { id_cliente: dto.id_cliente }, withDeleted: true });
+      if (previa) return { success: true, evento: previa.tipo_evento, fecha: previa.fecha, hora: previa.hora, duplicada: true };
+    }
+
     const { fecha, hora } = fechaHoraLocal();
 
     // Mismas reglas que habilitan los botones del kiosco (secuencia + horario)
@@ -164,10 +170,131 @@ export class AsistenciasService {
       metodo_validacion: MetodoValidacion.FACIAL,
       score_confianza_ia: dto.score_confianza_ia ?? undefined,
       kiosco_id: kiosco.id,
+      id_cliente: dto.id_cliente ?? null,
     });
     await this.asistenciaRepository.save(nueva);
 
     return { success: true, evento: dto.tipo_evento, fecha, hora };
+  }
+
+  /**
+   * Padrón para trabajar sin internet: personal activo de la sucursal del
+   * kiosco con su descriptor facial y cómo le toca el día de hoy (tipo de día
+   * y checadas ya registradas). La tableta lo guarda y lo renueva seguido.
+   */
+  async padronKiosco(kiosco: Kiosco) {
+    const empleados = await this.empleadoRepository
+      .createQueryBuilder('e')
+      .addSelect('e.face_embedding')
+      .where('e.sucursal_id = :sucursal AND e.estatus = 1', { sucursal: kiosco.sucursal_id })
+      .orderBy('e.nombre_completo', 'ASC')
+      .getMany();
+    const conRostro = empleados.filter((e) => Array.isArray(e.face_embedding) && e.face_embedding.length === 128);
+
+    const { fecha } = fechaHoraLocal();
+    const resolver = (await this.calendarioService.contexto(conRostro, fecha, fecha)).resolver;
+    const hoy = conRostro.length
+      ? await this.asistenciaRepository.find({
+          where: { empleado_id: In(conRostro.map((e) => e.id)), fecha },
+          order: { hora: 'ASC' },
+        })
+      : [];
+
+    return {
+      generado_en: new Date().toISOString(),
+      fecha,
+      empleados: conRostro.map((e) => {
+        const dia = resolver(e, fecha);
+        return {
+          id: e.id,
+          nombre: e.nombre_completo,
+          puesto: e.puesto ?? '',
+          descriptor: e.face_embedding as number[],
+          tipo_dia: dia.tipo,
+          motivo_dia: dia.motivo ?? null,
+          registros: hoy.filter((a) => a.empleado_id === e.id).map((a) => ({ tipo_evento: a.tipo_evento, hora: a.hora.slice(0, 5) })),
+        };
+      }),
+    };
+  }
+
+  /**
+   * Recibe las checadas que la tableta capturó sin internet. Cada una se
+   * valida por separado (sucursal, estatus, secuencia del día, que la hora no
+   * sea futura ni demasiado vieja y que el periodo no esté cerrado). Si ya
+   * llegó antes (mismo id_cliente) se reporta como duplicada, sin error.
+   */
+  async sincronizarKiosco(registros: ChecadaSinConexionDto[], kiosco: Kiosco) {
+    const DIAS_MAXIMOS = 30;
+    const ahora = new Date();
+    const limiteFuturo = new Date(ahora.getTime() + 5 * 60_000);
+    const limitePasado = new Date(ahora.getTime() - DIAS_MAXIMOS * 86_400_000);
+
+    // En orden cronológico, para que la secuencia del día se valide bien
+    const ordenados = [...registros].sort((a, b) => `${a.fecha} ${a.hora}`.localeCompare(`${b.fecha} ${b.hora}`));
+    const resultados: { id_cliente: string; estado: 'REGISTRADA' | 'DUPLICADA' | 'RECHAZADA'; motivo?: string }[] = [];
+
+    for (const r of ordenados) {
+      const rechazar = (motivo: string) => resultados.push({ id_cliente: r.id_cliente, estado: 'RECHAZADA', motivo });
+      try {
+        const previa = await this.asistenciaRepository.findOne({ where: { id_cliente: r.id_cliente }, withDeleted: true });
+        if (previa) {
+          resultados.push({ id_cliente: r.id_cliente, estado: 'DUPLICADA' });
+          continue;
+        }
+
+        const hora = r.hora.length === 5 ? `${r.hora}:00` : r.hora;
+        const momento = new Date(`${r.fecha}T${hora}`);
+        if (Number.isNaN(momento.getTime())) { rechazar('Fecha u hora inválida'); continue; }
+        if (momento > limiteFuturo) { rechazar('La hora de la tableta está adelantada'); continue; }
+        if (momento < limitePasado) { rechazar(`Checada con más de ${DIAS_MAXIMOS} días`); continue; }
+
+        const empleado = await this.empleadoRepository.findOneBy({ id: r.empleado_id });
+        if (!empleado || empleado.sucursal_id !== kiosco.sucursal_id) { rechazar('El colaborador no pertenece a esta sucursal'); continue; }
+        if (!empleado.estatus) { rechazar('El colaborador está inactivo'); continue; }
+        if (!empleado.tenant_id) { rechazar('El colaborador no tiene empresa asignada'); continue; }
+
+        try {
+          await this.calendarioService.validarPeriodoAbierto(empleado.tenant_id, r.fecha, 'registrar una checada el');
+        } catch (e: any) {
+          rechazar(e?.message ?? 'El periodo ya está cerrado');
+          continue;
+        }
+
+        // Secuencia del día (entrada → comida → regreso → salida) contra lo que ya hay
+        const delDia = await this.asistenciaRepository.find({ where: { empleado_id: empleado.id, fecha: r.fecha } });
+        const boton = evaluarBotonesDia(null, delDia.map((a) => a.tipo_evento), 0)[r.tipo_evento];
+        if (!boton.habilitado) { rechazar(boton.motivo ?? 'No respeta la secuencia del día'); continue; }
+
+        await this.asistenciaRepository.save(
+          this.asistenciaRepository.create({
+            id: randomUUID(),
+            tenant_id: empleado.tenant_id,
+            empleado_id: empleado.id,
+            fecha: r.fecha,
+            hora,
+            tipo_evento: r.tipo_evento,
+            metodo_validacion: MetodoValidacion.FACIAL,
+            score_confianza_ia: r.score_confianza_ia ?? undefined,
+            kiosco_id: kiosco.id,
+            id_cliente: r.id_cliente,
+            capturada_sin_conexion: true,
+            sincronizada_at: new Date(),
+          }),
+        );
+        resultados.push({ id_cliente: r.id_cliente, estado: 'REGISTRADA' });
+      } catch (e: any) {
+        // Choque por id_cliente repetido entre dos envíos simultáneos: ya quedó guardada
+        if (e?.code === 'ER_DUP_ENTRY') resultados.push({ id_cliente: r.id_cliente, estado: 'DUPLICADA' });
+        else rechazar('Error al guardar la checada');
+      }
+    }
+    return {
+      registradas: resultados.filter((x) => x.estado === 'REGISTRADA').length,
+      duplicadas: resultados.filter((x) => x.estado === 'DUPLICADA').length,
+      rechazadas: resultados.filter((x) => x.estado === 'RECHAZADA').length,
+      resultados,
+    };
   }
 
   /**

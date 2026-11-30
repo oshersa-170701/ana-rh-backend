@@ -12,7 +12,7 @@ class ConMotivo {
 
 /** Agregar una checada que faltó (olvido, falla del kiosco, etc.). */
 export class CrearCorreccionDto extends ConMotivo {
-  @IsUUID('4', { message: 'empleado_id debe ser un UUID válido' })
+  @IsUUID('all', { message: 'empleado_id debe ser un UUID válido' })
   empleado_id!: string;
 
   @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'La fecha debe tener formato YYYY-MM-DD' })

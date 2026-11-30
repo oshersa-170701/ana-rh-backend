@@ -41,15 +41,15 @@ class RangoDto {
   hasta!: string;
 
   @IsOptional()
-  @IsUUID('4')
+  @IsUUID('all')
   tenant_id?: string;
 
   @IsOptional()
-  @IsUUID('4')
+  @IsUUID('all')
   sucursal_id?: string;
 
   @IsOptional()
-  @IsUUID('4')
+  @IsUUID('all')
   empleado_id?: string;
 }
 
@@ -72,12 +72,12 @@ class CrearInhabilDto {
 
   /** Empresa del día (vacío con el contexto activo o la única que administra). */
   @IsOptional()
-  @IsUUID('4')
+  @IsUUID('all')
   tenant_id?: string;
 
   /** Sucursal del día (vacío con el contexto activo). Superadmin: vacío = toda la empresa. */
   @IsOptional()
-  @IsUUID('4')
+  @IsUUID('all')
   sucursal_id?: string;
 
   /** Administrador / supervisor: EMPRESA (todas las sucursales) o SUCURSAL. */
@@ -89,7 +89,7 @@ class CrearInhabilDto {
 class FestivosDto {
   /** Empresa (vacío con el contexto activo o la única que administra). */
   @IsOptional()
-  @IsUUID('4', { message: 'Selecciona la empresa' })
+  @IsUUID('all', { message: 'Selecciona la empresa' })
   tenant_id?: string;
 
   @Type(() => Number)
@@ -100,7 +100,7 @@ class FestivosDto {
 }
 
 class CrearExcepcionDto {
-  @IsUUID('4')
+  @IsUUID('all')
   empleado_id!: string;
 
   @Matches(FECHA, { message: 'La fecha debe tener formato YYYY-MM-DD' })
@@ -114,7 +114,7 @@ class CrearExcepcionDto {
   con_goce?: boolean;
 
   @IsOptional()
-  @IsUUID('4')
+  @IsUUID('all')
   horario_id?: string;
 
   @IsOptional()

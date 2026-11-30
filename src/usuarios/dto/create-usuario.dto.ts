@@ -36,6 +36,6 @@ export class CreateUsuarioDto {
   @IsOptional()
   @IsArray()
   @ArrayUnique()
-  @IsUUID('4', { each: true })
+  @IsUUID('all', { each: true })
   tenant_ids?: string[];
 }

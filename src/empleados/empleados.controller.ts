@@ -74,11 +74,11 @@ class EstadoDto {
 }
 
 class AlcanceDto {
-  @IsUUID('4', { message: 'Empresa inválida' })
+  @IsUUID('all', { message: 'Empresa inválida' })
   tenant_id!: string;
 
   @IsOptional()
-  @IsUUID('4', { message: 'Sucursal inválida' })
+  @IsUUID('all', { message: 'Sucursal inválida' })
   sucursal_id?: string | null;
 }
 

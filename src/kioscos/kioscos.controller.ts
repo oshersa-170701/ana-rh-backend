@@ -23,7 +23,7 @@ class CrearKioscoDto {
   @MaxLength(100)
   nombre!: string;
 
-  @IsUUID('4', { message: 'Selecciona la sucursal del kiosco' })
+  @IsUUID('all', { message: 'Selecciona la sucursal del kiosco' })
   sucursal_id!: string;
 }
 
@@ -34,11 +34,11 @@ class EstadoKioscoDto {
 
 class FiltroKioscosDto {
   @IsOptional()
-  @IsUUID('4')
+  @IsUUID('all')
   tenant_id?: string;
 
   @IsOptional()
-  @IsUUID('4')
+  @IsUUID('all')
   sucursal_id?: string;
 }
 

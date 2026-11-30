@@ -2,11 +2,11 @@ import { IsNotEmpty, IsEnum, IsNumber, IsUUID, Matches, IsOptional, IsString, Mi
 import { TipoIncidencia } from '../entities/incidencia.entity';
 
 export class CreateIncidenciaDto {
-  @IsUUID('4', { message: 'El tenant_id debe ser un UUID válido' })
+  @IsUUID('all', { message: 'El tenant_id debe ser un UUID válido' })
   @IsNotEmpty()
   tenant_id!: string;
 
-  @IsUUID('4', { message: 'El empleado_id debe ser un UUID válido' })
+  @IsUUID('all', { message: 'El empleado_id debe ser un UUID válido' })
   @IsNotEmpty()
   empleado_id!: string;
 
@@ -29,7 +29,7 @@ export class CreateIncidenciaDto {
   @MinLength(10, { message: 'El motivo debe tener al menos 10 caracteres' })
   motivo!: string;
   // ✨ AHORA ES OBLIGATORIO: Almacena directamente qué supervisor creó el registro
-  @IsUUID('4', { message: 'El ID del supervisor debe ser un UUID válido' })
+  @IsUUID('all', { message: 'El ID del supervisor debe ser un UUID válido' })
   @IsNotEmpty()
   aprobado_por!: string;
 }

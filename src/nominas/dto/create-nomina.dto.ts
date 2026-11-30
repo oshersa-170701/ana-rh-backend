@@ -2,7 +2,7 @@ import { IsNotEmpty, IsEnum, IsOptional, IsUUID, Matches } from 'class-validator
 import { EstatusNomina } from '../entities/nomina.entity';
 
 export class CreateNominaDto {
-  @IsUUID('4', { message: 'El tenant_id debe ser un UUID válido' })
+  @IsUUID('all', { message: 'El tenant_id debe ser un UUID válido' })
   @IsNotEmpty()
   tenant_id!: string;
 

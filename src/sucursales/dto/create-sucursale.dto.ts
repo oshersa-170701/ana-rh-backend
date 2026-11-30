@@ -1,7 +1,7 @@
 import { IsString, IsNotEmpty, IsOptional, IsUUID } from 'class-validator';
 
 export class CreateSucursaleDto {
-  @IsUUID('4', { message: 'El tenant_id debe ser un UUID válido' })
+  @IsUUID('all', { message: 'El tenant_id debe ser un UUID válido' })
   @IsNotEmpty()
   tenant_id!: string;
 

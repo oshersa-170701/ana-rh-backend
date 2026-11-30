@@ -1,7 +1,7 @@
 import { IsNotEmpty, IsUUID, IsOptional, IsNumber, IsString } from 'class-validator';
 
 export class CheckAsistenciaDto {
-  @IsUUID('4', { message: 'El empleado_id debe ser un UUID válido' })
+  @IsUUID('all', { message: 'El empleado_id debe ser un UUID válido' })
   @IsNotEmpty({ message: 'El ID del empleado es requerido para registrar asistencia' })
   empleado_id!: string;
 

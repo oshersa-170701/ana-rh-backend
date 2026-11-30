@@ -22,7 +22,7 @@ const MSG_HORA = 'debe tener formato HH:MM';
 export class CreateHorarioDto {
   /** Obligatorio para superadmin; al supervisor se le asigna su sucursal. */
   @IsOptional()
-  @IsUUID('4', { message: 'sucursal_id debe ser un UUID válido' })
+  @IsUUID('all', { message: 'sucursal_id debe ser un UUID válido' })
   sucursal_id?: string;
 
   @IsString()
@@ -73,7 +73,7 @@ export class UpdateHorarioDto extends PartialType(CreateHorarioDto) {}
 export class AsignarHorarioDto {
   /** null para quitar el horario. */
   @ValidateIf((o) => o.horario_id !== null)
-  @IsUUID('4', { message: 'horario_id debe ser un UUID válido' })
+  @IsUUID('all', { message: 'horario_id debe ser un UUID válido' })
   horario_id!: string | null;
 
   /** Desde qué fecha aplica (por defecto hoy). Los días anteriores conservan su horario. */
@@ -84,10 +84,10 @@ export class AsignarHorarioDto {
 
 export class FiltroHorariosDto {
   @IsOptional()
-  @IsUUID('4')
+  @IsUUID('all')
   tenant_id?: string;
 
   @IsOptional()
-  @IsUUID('4')
+  @IsUUID('all')
   sucursal_id?: string;
 }

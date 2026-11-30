@@ -20,7 +20,7 @@ import { AsistenciasService } from './asistencias.service';
 import { CreateAsistenciaDto } from './dto/create-asistencia.dto';
 import { UpdateAsistenciaDto } from './dto/update-asistencia.dto';
 import { CheckAsistenciaDto } from './dto/check-asistencia.dto';
-import { KioscoAsistenciaDto } from './dto/kiosco-asistencia.dto';
+import { KioscoAsistenciaDto, SincronizarKioscoDto } from './dto/kiosco-asistencia.dto';
 import { Contexto, CurrentUser, Public, Roles } from '../auth/auth.decorators';
 import type { JwtPayload } from '../auth/auth.types';
 import { assertSucursal, filtroAlcance } from '../auth/tenant';
@@ -40,6 +40,24 @@ export class AsistenciasController {
   @Post('kiosco')
   registrarKiosco(@Body() dto: KioscoAsistenciaDto, @KioscoActual() kiosco: Kiosco) {
     return this.asistenciasService.registrarDesdeKiosco(dto, kiosco);
+  }
+
+  /** Padrón de la sucursal para que la tableta reconozca sin internet. */
+  @Public()
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @UseGuards(KioscoGuard)
+  @Get('kiosco/padron')
+  padronKiosco(@KioscoActual() kiosco: Kiosco) {
+    return this.asistenciasService.padronKiosco(kiosco);
+  }
+
+  /** Checadas capturadas sin internet; idempotente por id_cliente. */
+  @Public()
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  @UseGuards(KioscoGuard)
+  @Post('kiosco/sincronizar')
+  sincronizarKiosco(@Body() dto: SincronizarKioscoDto, @KioscoActual() kiosco: Kiosco) {
+    return this.asistenciasService.sincronizarKiosco(dto.registros, kiosco);
   }
 
   /**
