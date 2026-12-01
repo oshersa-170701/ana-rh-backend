@@ -24,7 +24,7 @@ import { Contexto, CurrentUser, Public, Roles } from '../auth/auth.decorators';
 import type { JwtPayload } from '../auth/auth.types';
 import { assertSucursal, filtroAlcance } from '../auth/tenant';
 import { AlcanceService } from '../auth/alcance.service';
-import { PlanesService } from '../auth/planes.service';
+import { PlanesService } from '../planes/planes.service';
 
 /** Campos que un cliente puede enviar al crear/editar un empleado. */
 const CAMPOS_EDITABLES = [
@@ -95,19 +95,6 @@ class AccesoSupervisorDto {
   @IsUUID('all', { each: true, message: 'Administrador inválido' })
   jefes?: string[];
 
-  /** Administrador: plan (solo superadmin). */
-  @IsOptional()
-  @IsIn(['BASICO', 'INTEGRAL'], { message: 'El plan debe ser BASICO o INTEGRAL' })
-  plan?: 'BASICO' | 'INTEGRAL';
-
-  /** Administrador: tope de colaboradores activos por sucursal (solo superadmin). */
-  @IsOptional()
-  @Type(() => Number)
-  @IsInt()
-  @Min(1)
-  @Max(10000)
-  limite_empleados?: number;
-
   @IsString()
   @IsNotEmpty({ message: 'El usuario es obligatorio' })
   @MaxLength(100)
@@ -156,6 +143,7 @@ export class EmpleadosController {
       });
       datos.tenant_id = destino.tenant_id;
       datos.sucursal_id = destino.sucursal_id;
+      await this.planes.exigirEnSucursal(user, destino.sucursal_id, 'personal');
     }
     // Tope de colaboradores activos de la sucursal según el plan
     if (datos.estatus === undefined || String(datos.estatus) === 'true' || String(datos.estatus) === '1') {
@@ -201,6 +189,7 @@ export class EmpleadosController {
   ) {
     const actual = await this.empleadosService.findOne(id);
     assertSucursal(user, actual.tenant_id, actual.sucursal_id);
+    await this.planes.exigirEnSucursal(user, actual.sucursal_id, 'personal');
 
     const datos: Record<string, unknown> = filtrarCampos(body, user);
     if (user.rol !== 'superadmin') {
@@ -219,6 +208,7 @@ export class EmpleadosController {
         });
         datos.tenant_id = destino.tenant_id;
         datos.sucursal_id = destino.sucursal_id;
+        await this.planes.exigirEnSucursal(user, destino.sucursal_id, 'personal');
       }
     }
     // Mover a otra sucursal o reactivar: respeta el tope del plan
@@ -241,6 +231,7 @@ export class EmpleadosController {
   ) {
     const actual = await this.empleadosService.findOne(id);
     assertSucursal(user, actual.tenant_id, actual.sucursal_id);
+    await this.planes.exigirEnSucursal(user, actual.sucursal_id, 'personal');
     if (dto.activo && !actual.estatus) await this.planes.validarCupo(actual.tenant_id, actual.sucursal_id, id);
     return this.empleadosService.cambiarEstatus(id, dto.activo);
   }
@@ -250,6 +241,7 @@ export class EmpleadosController {
   async remove(@Param('id') id: string, @CurrentUser() user: JwtPayload) {
     const actual = await this.empleadosService.findOne(id);
     assertSucursal(user, actual.tenant_id, actual.sucursal_id);
+    await this.planes.exigirEnSucursal(user, actual.sucursal_id, 'personal');
     return this.empleadosService.cambiarEstatus(id, false);
   }
 
@@ -263,6 +255,7 @@ export class EmpleadosController {
   ) {
     const actual = await this.empleadosService.findOne(id);
     assertSucursal(user, actual.tenant_id, actual.sucursal_id);
+    await this.planes.exigirEnSucursal(user, actual.sucursal_id, 'supervisores');
     return this.empleadosService.asignarAcceso(
       id,
       {
@@ -284,6 +277,7 @@ export class EmpleadosController {
   ) {
     const actual = await this.empleadosService.findOne(id);
     assertSucursal(user, actual.tenant_id, actual.sucursal_id);
+    await this.planes.exigirEnSucursal(user, actual.sucursal_id, 'supervisores');
     return this.empleadosService.cambiarAcceso(id, dto.activo, user);
   }
 
@@ -293,6 +287,7 @@ export class EmpleadosController {
   async quitarAcceso(@Param('id') id: string, @CurrentUser() user: JwtPayload) {
     const actual = await this.empleadosService.findOne(id);
     assertSucursal(user, actual.tenant_id, actual.sucursal_id);
+    await this.planes.exigirEnSucursal(user, actual.sucursal_id, 'supervisores');
     return this.empleadosService.cambiarAcceso(id, false, user);
   }
 

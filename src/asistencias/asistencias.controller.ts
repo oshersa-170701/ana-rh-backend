@@ -25,7 +25,7 @@ import { UpdateAsistenciaDto } from './dto/update-asistencia.dto';
 import { CheckAsistenciaDto } from './dto/check-asistencia.dto';
 import { KioscoAsistenciaDto, SincronizarKioscoDto } from './dto/kiosco-asistencia.dto';
 import { DecisionHorasExtraDto } from './dto/horas-extra.dto';
-import { PlanesService } from '../auth/planes.service';
+import { PlanesService } from '../planes/planes.service';
 import { Contexto, CurrentUser, Public, Roles } from '../auth/auth.decorators';
 import type { JwtPayload } from '../auth/auth.types';
 import { assertSucursal, filtroAlcance } from '../auth/tenant';
@@ -62,7 +62,7 @@ export class AsistenciasController {
   async decidirHorasExtra(@Body() dto: DecisionHorasExtraDto, @CurrentUser() user: JwtPayload) {
     const empleado = await this.asistenciasService.obtenerEmpleado(dto.empleado_id);
     assertSucursal(user, empleado.tenant_id, empleado.sucursal_id);
-    await this.planes.exigirFuncion(empleado.tenant_id, 'horasExtra');
+    await this.planes.exigirEnSucursal(user, empleado.sucursal_id, 'horasExtra');
     return this.asistenciasService.decidirHorasExtra(dto, empleado, user);
   }
 
@@ -75,7 +75,9 @@ export class AsistenciasController {
     @Contexto() ctx: { tenant_id?: string; sucursal_id?: string },
     @Res({ passthrough: true }) res: Response,
   ) {
-    return this.enviarCsv(res, await this.exportaciones.checadas(this.acotar(filtros, user, ctx)));
+    const acotado = this.acotar(filtros, user, ctx);
+    await this.planes.exigirEnAlcance(user, acotado.tenant_id, acotado.sucursal_id, 'exportacion');
+    return this.enviarCsv(res, await this.exportaciones.checadas(acotado));
   }
 
   /** Resumen diario (CSV): una fila por colaborador y día. */
@@ -87,7 +89,9 @@ export class AsistenciasController {
     @Contexto() ctx: { tenant_id?: string; sucursal_id?: string },
     @Res({ passthrough: true }) res: Response,
   ) {
-    return this.enviarCsv(res, await this.exportaciones.resumen(this.acotar(filtros, user, ctx)));
+    const acotado = this.acotar(filtros, user, ctx);
+    await this.planes.exigirEnAlcance(user, acotado.tenant_id, acotado.sucursal_id, 'exportacion');
+    return this.enviarCsv(res, await this.exportaciones.resumen(acotado));
   }
 
   /** Kiosco de checado facial: público, fecha/hora las fija el servidor. */
@@ -104,8 +108,13 @@ export class AsistenciasController {
   @Throttle({ default: { limit: 20, ttl: 60_000 } })
   @UseGuards(KioscoGuard)
   @Get('kiosco/padron')
-  padronKiosco(@KioscoActual() kiosco: Kiosco) {
-    return this.asistenciasService.padronKiosco(kiosco);
+  async padronKiosco(@KioscoActual() kiosco: Kiosco) {
+    // Sin la función en el plan, la tableta no guarda rostros: solo checa en línea.
+    // Sincronizar sigue abierto para no perder checadas ya capturadas.
+    if (!(await this.planes.permisosDeSucursal(kiosco.sucursal_id)).kioscoSinConexion) {
+      return { generado_en: new Date().toISOString(), fecha: null, empleados: [], sin_conexion_permitido: false };
+    }
+    return { ...(await this.asistenciasService.padronKiosco(kiosco)), sin_conexion_permitido: true };
   }
 
   /** Checadas capturadas sin internet; idempotente por id_cliente. */
@@ -123,7 +132,7 @@ export class AsistenciasController {
    */
   @Roles('superadmin', 'admin_empresa', 'admin_sucursal')
   @Get('resumen')
-  resumen(
+  async resumen(
     @Query() filtros: ResumenAsistenciasQueryDto,
     @CurrentUser() user: JwtPayload,
     @Contexto() ctx: { tenant_id?: string; sucursal_id?: string },
@@ -134,6 +143,7 @@ export class AsistenciasController {
     });
     filtros.tenant_id = alcance.tenant_id;
     filtros.sucursal_id = alcance.sucursal_id;
+    await this.planes.exigirEnAlcance(user, alcance.tenant_id, alcance.sucursal_id, 'asistencias');
     return this.asistenciasService.resumenDiario(filtros);
   }
 

@@ -11,6 +11,7 @@ import { AsistenciasModule } from './asistencias/asistencias.module';
 import { IncidenciasModule } from './incidencias/incidencias.module';
 import { NominasModule } from './nominas/nominas.module';
 import { AuthModule } from './auth/auth.module';
+import { PlanesModule } from './planes/planes.module';
 import { HorariosModule } from './horarios/horarios.module';
 import { KioscosModule } from './kioscos/kioscos.module';
 import { CalendarioModule } from './calendario/calendario.module';
@@ -52,6 +53,8 @@ import { NominaDetalle } from './nomina-detalle/entities/nomina-detalle.entity';
     }),
 
     AuthModule,
+
+    PlanesModule,
 
     HorariosModule,
 

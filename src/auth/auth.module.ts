@@ -5,8 +5,6 @@ import { JwtModule } from '@nestjs/jwt';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { AuthGuard } from './auth.guard';
 import { AlcanceService } from './alcance.service';
-import { PlanesService } from './planes.service';
-import { PlanesController } from './planes.controller';
 
 @Global()
 @Module({
@@ -31,14 +29,12 @@ import { PlanesController } from './planes.controller';
     // Límite general por IP; los logins y el kiosco tienen límites propios (@Throttle)
     ThrottlerModule.forRoot([{ name: 'default', ttl: 60_000, limit: 300 }]),
   ],
-  controllers: [PlanesController],
   providers: [
     // El orden importa: primero el límite de peticiones, luego la autenticación
     { provide: APP_GUARD, useClass: ThrottlerGuard },
     { provide: APP_GUARD, useClass: AuthGuard },
     AlcanceService,
-    PlanesService,
   ],
-  exports: [JwtModule, AlcanceService, PlanesService],
+  exports: [JwtModule, AlcanceService],
 })
 export class AuthModule {}

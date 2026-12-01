@@ -19,7 +19,6 @@ import { AlcanceSupervisorItem, JwtPayload, ROL_POR_TIPO, TipoAcceso } from '../
 import { assertTenant } from '../auth/tenant';
 import { SupervisorAlcance } from './entities/supervisor-alcance.entity';
 import { SupervisorJefe } from './entities/supervisor-jefe.entity';
-import { LIMITE_EMPLEADOS_DEFECTO } from '../auth/planes.service';
 
 /** Alcance con nombres, para mostrarlo en pantalla. */
 export interface AlcanceConNombres extends AlcanceSupervisorItem {
@@ -282,7 +281,7 @@ export class EmpleadosService {
 
   /**
    * Empleados con acceso. Superadmin: todos. Administrador: él mismo y los
-   * supervisores a su cargo. Incluye tipo, alcances, plan (administradores)
+   * supervisores a su cargo. Incluye tipo, alcances
    * y administradores a cargo (supervisores).
    */
   async listarAccesos(actor: JwtPayload, tipo?: TipoAcceso) {
@@ -312,8 +311,6 @@ export class EmpleadosService {
         curp: true,
         foto_perfil_url: true,
         tipo_acceso: true,
-        plan: true,
-        limite_empleados: true,
         user: true,
         estatus: true,
         acceso_activo: true,
@@ -350,15 +347,12 @@ export class EmpleadosService {
       alcances: AlcanceSupervisorItem[];
       /** Supervisor: administradores a cargo (el superadmin los elige). */
       jefes?: string[];
-      /** Administrador: plan y tope de empleados por sucursal (solo superadmin). */
-      plan?: 'BASICO' | 'INTEGRAL';
-      limite_empleados?: number;
     },
     actor: JwtPayload,
   ) {
     const empleado = await this.empleadoRepository.findOne({
       where: { id },
-      select: { id: true, user: true, password_hash: true, estatus: true, tipo_acceso: true, plan: true, limite_empleados: true },
+      select: { id: true, user: true, password_hash: true, estatus: true, tipo_acceso: true },
     });
     if (!empleado) throw new NotFoundException('El colaborador no existe');
     if (!empleado.estatus) throw new BadRequestException('El colaborador está inactivo');
@@ -402,9 +396,6 @@ export class EmpleadosService {
       const permitidas = await this.empresasDeAdmins(jefesFinales);
       const fuera = datos.alcances.find((a) => !permitidas.has(a.tenant_id));
       if (fuera) throw new BadRequestException('Alguna empresa no pertenece a los administradores a cargo del supervisor');
-    }
-    if (actor.rol !== 'superadmin' && (datos.plan || datos.limite_empleados)) {
-      throw new ForbiddenException('Solo el superadmin asigna planes');
     }
 
     const user = datos.user.trim();
@@ -471,14 +462,10 @@ export class EmpleadosService {
       }
 
       const conEmpresaCompleta = await repo.count({ where: { empleado_id: id, sucursal_id: IsNull() } });
-      const esAdmin = datos.tipo === 'ADMINISTRADOR';
       await manager.getRepository(Empleado).update(id, {
         user,
         tipo_acceso: datos.tipo,
         acceso_activo: true,
-        // Plan: solo administradores (por defecto el actual o integral)
-        plan: esAdmin ? datos.plan ?? empleado.plan ?? 'INTEGRAL' : null,
-        limite_empleados: esAdmin ? datos.limite_empleados ?? empleado.limite_empleados ?? LIMITE_EMPLEADOS_DEFECTO : null,
         // Columna anterior, solo informativa
         alcance_supervisor: conEmpresaCompleta ? 'EMPRESA' : 'SUCURSAL',
         ...(datos.password && { password_hash: await bcrypt.hash(datos.password, 10) }),

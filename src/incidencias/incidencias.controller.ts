@@ -13,7 +13,7 @@ import { UpdateIncidenciaDto } from './dto/update-incidencia.dto';
 import { CurrentUser, Roles } from '../auth/auth.decorators';
 import type { JwtPayload } from '../auth/auth.types';
 import { assertSucursal } from '../auth/tenant';
-import { PlanesService } from '../auth/planes.service';
+import { PlanesService } from '../planes/planes.service';
 
 @Roles('superadmin')
 @Controller('incidencias')
@@ -34,7 +34,7 @@ export class IncidenciasController {
       createIncidenciaDto.empleado_id,
     );
     assertSucursal(user, empleado.tenant_id, empleado.sucursal_id);
-    await this.planes.exigirFuncion(empleado.tenant_id, 'incidencias');
+    await this.planes.exigirEnSucursal(user, empleado.sucursal_id, 'incidencias');
 
     return this.incidenciasService.create({
       ...createIncidenciaDto,

@@ -25,6 +25,7 @@ import {
   MinLength,
 } from 'class-validator';
 import { CalendarioService } from './calendario.service';
+import { PlanesService } from '../planes/planes.service';
 import { TipoExcepcion, TipoInhabil } from './entities/calendario.entities';
 import { Contexto, CurrentUser, Roles } from '../auth/auth.decorators';
 import type { JwtPayload } from '../auth/auth.types';
@@ -139,12 +140,13 @@ export class CalendarioController {
   constructor(
     private readonly calendarioService: CalendarioService,
     private readonly alcanceService: AlcanceService,
+    private readonly planes: PlanesService,
   ) {}
 
   // ── Días inhábiles ────────────────────────────────────────
 
   @Get('inhabiles')
-  listarInhabiles(
+  async listarInhabiles(
     @Query() q: RangoDto,
     @CurrentUser() user: JwtPayload,
     @Contexto() ctx: { tenant_id?: string; sucursal_id?: string },
@@ -153,6 +155,7 @@ export class CalendarioController {
       tenant_id: q.tenant_id ?? ctx.tenant_id,
       sucursal_id: q.sucursal_id ?? ctx.sucursal_id,
     });
+    await this.planes.exigirEnAlcance(user, filtro.tenant_id, filtro.sucursal_id, 'calendario');
     return this.calendarioService.listarInhabiles({ desde: q.desde, hasta: q.hasta, ...filtro });
   }
 
@@ -178,6 +181,7 @@ export class CalendarioController {
       },
       { requiereSucursal: !deEmpresa },
     );
+    await this.planes.exigirEnAlcance(user, destino.tenant_id, deEmpresa ? null : destino.sucursal_id, 'calendario');
     return this.calendarioService.crearInhabil(
       {
         tenant_id: destino.tenant_id,
@@ -192,7 +196,7 @@ export class CalendarioController {
   }
 
   @Post('inhabiles/festivos-oficiales')
-  cargarFestivos(
+  async cargarFestivos(
     @Body() dto: FestivosDto,
     @CurrentUser() user: JwtPayload,
     @Contexto() ctx: { tenant_id?: string; sucursal_id?: string },
@@ -204,6 +208,7 @@ export class CalendarioController {
     if (!veTodaLaEmpresa(user, tenantId)) {
       throw new ForbiddenException('Los festivos de la empresa los carga quien supervisa toda la empresa');
     }
+    await this.planes.exigirEnAlcance(user, tenantId, null, 'calendario');
     return this.calendarioService.cargarFestivosOficiales(tenantId, dto.anio, user);
   }
 
@@ -219,6 +224,7 @@ export class CalendarioController {
         throw new ForbiddenException('Los días de toda la empresa los quita el administrador');
       }
     }
+    await this.planes.exigirEnAlcance(user, dia.tenant_id, dia.sucursal_id, 'calendario');
     return this.calendarioService.eliminarInhabil(dia);
   }
 
@@ -229,6 +235,7 @@ export class CalendarioController {
     if (!q.empleado_id) throw new BadRequestException('Indica el empleado_id');
     const empleado = await this.calendarioService.obtenerEmpleado(q.empleado_id);
     assertSucursal(user, empleado.tenant_id, empleado.sucursal_id);
+    await this.planes.exigirEnSucursal(user, empleado.sucursal_id, 'calendario');
     return this.calendarioService.listarExcepciones({ empleadoIds: [empleado.id], desde: q.desde, hasta: q.hasta });
   }
 
@@ -236,6 +243,7 @@ export class CalendarioController {
   async crearExcepcion(@Body() dto: CrearExcepcionDto, @CurrentUser() user: JwtPayload) {
     const empleado = await this.calendarioService.obtenerEmpleado(dto.empleado_id);
     assertSucursal(user, empleado.tenant_id, empleado.sucursal_id);
+    await this.planes.exigirEnSucursal(user, empleado.sucursal_id, 'calendario');
     return this.calendarioService.crearExcepcion(empleado, dto, user);
   }
 
@@ -244,6 +252,7 @@ export class CalendarioController {
     const x = await this.calendarioService.obtenerExcepcion(id);
     const empleado = await this.calendarioService.obtenerEmpleado(x.empleado_id);
     assertSucursal(user, empleado.tenant_id, empleado.sucursal_id);
+    await this.planes.exigirEnSucursal(user, empleado.sucursal_id, 'calendario');
     return this.calendarioService.eliminarExcepcion(x);
   }
 
@@ -253,6 +262,7 @@ export class CalendarioController {
   async historial(@Param('empleadoId') empleadoId: string, @CurrentUser() user: JwtPayload) {
     const empleado = await this.calendarioService.obtenerEmpleado(empleadoId);
     assertSucursal(user, empleado.tenant_id, empleado.sucursal_id);
+    await this.planes.exigirEnSucursal(user, empleado.sucursal_id, 'horarios');
     return this.calendarioService.historialHorarios(empleadoId);
   }
 }

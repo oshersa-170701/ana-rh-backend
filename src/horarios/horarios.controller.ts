@@ -28,6 +28,7 @@ import type { JwtPayload } from '../auth/auth.types';
 import { assertSucursal, filtroAlcance } from '../auth/tenant';
 import { AlcanceService } from '../auth/alcance.service';
 import { CalendarioService } from '../calendario/calendario.service';
+import { PlanesService } from '../planes/planes.service';
 
 /**
  * Horarios por sucursal, acotados al alcance del usuario (supervisor de su
@@ -40,20 +41,21 @@ export class HorariosController {
     private readonly horariosService: HorariosService,
     private readonly calendarioService: CalendarioService,
     private readonly alcanceService: AlcanceService,
+    private readonly planes: PlanesService,
   ) {}
 
   @Get()
-  listar(
+  async listar(
     @Query() filtro: FiltroHorariosDto,
     @CurrentUser() user: JwtPayload,
     @Contexto() ctx: { tenant_id?: string; sucursal_id?: string },
   ) {
-    return this.horariosService.listar(
-      filtroAlcance(user, {
-        tenant_id: filtro.tenant_id ?? ctx.tenant_id,
-        sucursal_id: filtro.sucursal_id ?? ctx.sucursal_id,
-      }),
-    );
+    const alcance = filtroAlcance(user, {
+      tenant_id: filtro.tenant_id ?? ctx.tenant_id,
+      sucursal_id: filtro.sucursal_id ?? ctx.sucursal_id,
+    });
+    await this.planes.exigirEnAlcance(user, alcance.tenant_id, alcance.sucursal_id, 'horarios');
+    return this.horariosService.listar(alcance);
   }
 
   @Post()
@@ -73,6 +75,7 @@ export class HorariosController {
     }
     const sucursal = await this.horariosService.obtenerSucursal(sucursalId);
     assertSucursal(user, sucursal.tenant_id, sucursal.id);
+    await this.planes.exigirEnSucursal(user, sucursal.id, 'horarios');
     return this.horariosService.crear(dto, sucursal);
   }
 
@@ -85,6 +88,7 @@ export class HorariosController {
   ) {
     const empleado = await this.horariosService.obtenerEmpleado(empleadoId);
     assertSucursal(user, empleado.tenant_id, empleado.sucursal_id);
+    await this.planes.exigirEnSucursal(user, empleado.sucursal_id, 'horarios');
 
     const horario = dto.horario_id
       ? await this.horariosService.obtener(dto.horario_id)
@@ -110,6 +114,7 @@ export class HorariosController {
   ) {
     const horario = await this.horariosService.obtener(id);
     assertSucursal(user, horario.tenant_id, horario.sucursal_id);
+    await this.planes.exigirEnSucursal(user, horario.sucursal_id, 'horarios');
     return this.horariosService.actualizar(horario, dto);
   }
 
@@ -122,6 +127,7 @@ export class HorariosController {
   ) {
     const horario = await this.horariosService.obtener(id);
     assertSucursal(user, horario.tenant_id, horario.sucursal_id);
+    await this.planes.exigirEnSucursal(user, horario.sucursal_id, 'horarios');
     return this.horariosService.cambiarEstado(horario, dto.activo);
   }
 

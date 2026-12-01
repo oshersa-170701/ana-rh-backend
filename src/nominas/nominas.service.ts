@@ -14,6 +14,7 @@ import {
 } from '../incidencias/entities/incidencia.entity';
 import { AsistenciasService } from '../asistencias/asistencias.service';
 import { DiaAsistencia } from '../asistencias/dto/resumen-asistencias.dto';
+import { PlanesService } from '../planes/planes.service';
 
 /** Única transición permitida para cada estatus. */
 const SIGUIENTE_ESTATUS: Partial<Record<EstatusNomina, EstatusNomina>> = {
@@ -122,6 +123,7 @@ export class NominasService {
     private readonly nominaRepository: Repository<Nomina>,
     private readonly dataSource: DataSource,
     private readonly asistenciasService: AsistenciasService,
+    private readonly planes: PlanesService,
   ) {}
 
   async create(createNominaDto: CreateNominaDto) {
@@ -168,11 +170,20 @@ export class NominasService {
     return this.findOne(id);
   }
 
-  /** Calcula y guarda el desglose de cada empleado activo de la empresa. */
+  /**
+   * Calcula y guarda el desglose de cada empleado activo de la empresa cuya
+   * sucursal tiene la prenómina en su plan (sin plan = incluida).
+   */
   private async generarDetalles(manager: EntityManager, nomina: Nomina) {
-    const empleados = await manager.find(Empleado, {
+    const activos = await manager.find(Empleado, {
       where: { tenant_id: nomina.tenant_id, estatus: true },
     });
+    const conNomina = new Map<string, boolean>();
+    for (const e of activos) {
+      const clave = e.sucursal_id ?? '';
+      if (!conNomina.has(clave)) conNomina.set(clave, (await this.planes.permisosDeSucursal(e.sucursal_id)).nomina);
+    }
+    const empleados = activos.filter((e) => conNomina.get(e.sucursal_id ?? ''));
 
     const resumen = await this.asistenciasService.resumenDiario(
       { desde: nomina.periodo_inicio, hasta: nomina.periodo_fin, tenant_id: nomina.tenant_id },

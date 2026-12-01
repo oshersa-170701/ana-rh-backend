@@ -18,7 +18,7 @@ import { CurrentUser, Roles } from '../auth/auth.decorators';
 import type { JwtPayload } from '../auth/auth.types';
 import { assertTenant } from '../auth/tenant';
 import { csvPrenomina } from '../asistencias/exportaciones.service';
-import { PlanesService } from '../auth/planes.service';
+import { PlanesService } from '../planes/planes.service';
 import type { Response } from 'express';
 
 @Roles('superadmin', 'admin_empresa', 'admin_sucursal')
@@ -32,18 +32,19 @@ export class NominasController {
   @Post()
   async create(@Body() createNominaDto: CreateNominaDto, @CurrentUser() user: JwtPayload) {
     assertTenant(user, createNominaDto.tenant_id);
-    await this.planes.exigirFuncion(createNominaDto.tenant_id, 'nomina');
+    await this.planes.exigirEnAlcance(user, createNominaDto.tenant_id, null, 'nomina');
     return this.nominasService.create(createNominaDto);
   }
 
   @Get()
-  findAll(@Query('tenant_id') tenantId: string, @CurrentUser() user: JwtPayload) {
+  async findAll(@Query('tenant_id') tenantId: string, @CurrentUser() user: JwtPayload) {
     if (!tenantId) {
       throw new BadRequestException(
         'El parámetro tenant_id es estrictamente obligatorio para consultar las nóminas.',
       );
     }
     assertTenant(user, tenantId);
+    await this.planes.exigirEnAlcance(user, tenantId, null, 'nomina');
     return this.nominasService.findByTenant(tenantId);
   }
 
@@ -56,6 +57,8 @@ export class NominasController {
   ) {
     const nomina = await this.nominasService.findOne(id);
     assertTenant(user, nomina.tenant_id);
+    await this.planes.exigirEnAlcance(user, nomina.tenant_id, null, 'nomina');
+    await this.planes.exigirEnAlcance(user, nomina.tenant_id, null, 'exportacion');
     const archivo = csvPrenomina(nomina);
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', `attachment; filename="${archivo.nombre}"`);
@@ -67,6 +70,7 @@ export class NominasController {
   async findOne(@Param('id') id: string, @CurrentUser() user: JwtPayload) {
     const nomina = await this.nominasService.findOne(id);
     assertTenant(user, nomina.tenant_id);
+    await this.planes.exigirEnAlcance(user, nomina.tenant_id, null, 'nomina');
     return nomina;
   }
 
@@ -97,7 +101,7 @@ export class NominasController {
   async recalcular(@Param('id') id: string, @CurrentUser() user: JwtPayload) {
     const nomina = await this.nominasService.findOne(id);
     assertTenant(user, nomina.tenant_id);
-    await this.planes.exigirFuncion(nomina.tenant_id, 'nomina');
+    await this.planes.exigirEnAlcance(user, nomina.tenant_id, null, 'nomina');
     return this.nominasService.recalcular(id);
   }
 
