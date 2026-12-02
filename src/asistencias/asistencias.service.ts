@@ -720,10 +720,10 @@ export class AsistenciasService {
   private obtenerMensajePersonalizado(evento: TipoEvento, nombre: string): string {
     const primerNombre = nombre.split(' ')[0];
     switch (evento) {
-      case TipoEvento.ENTRADA: return `¡Excelente jornada laboral, bienvenido ${primerNombre}! 👋`;
-      case TipoEvento.INICIO_ALMUERZO: return `¡Buen provecho ${primerNombre}, disfruta tu almuerzo! 🍔`;
-      case TipoEvento.FIN_ALMUERZO: return `¡Bienvenido de vuelta ${primerNombre}, éxito en el cierre de turno! ✨`;
-      case TipoEvento.SALIDA: return `¡Excelente trabajo hoy ${primerNombre}, que tengas un feliz descanso! 🏠`;
+      case TipoEvento.ENTRADA: return `¡Excelente jornada laboral, bienvenido ${primerNombre}!`;
+      case TipoEvento.INICIO_ALMUERZO: return `¡Buen provecho ${primerNombre}, disfruta tu almuerzo!`;
+      case TipoEvento.FIN_ALMUERZO: return `¡Bienvenido de vuelta ${primerNombre}, éxito en el cierre de turno!`;
+      case TipoEvento.SALIDA: return `¡Excelente trabajo hoy ${primerNombre}, que tengas un feliz descanso!`;
       default: return `Registro procesado correctamente.`;
     }
   }
